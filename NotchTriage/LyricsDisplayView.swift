@@ -143,7 +143,7 @@ enum LyricsDisplayMetrics {
     // The window extends upwards by this amount, so the resting glyph ink,
     // rather than its shadow or motion padding, sits at the configured gap.
     static func topInset(_ appearance: LyricsAppearance) -> CGFloat {
-        effectInset(appearance) + (appearance.motion == .wave ? appearance.lift : 0) + (appearance.hasOrnaments ? max(0, appearance.sideHeight - appearance.font.pointSize) / 2 : 0)
+        effectInset(appearance) + (appearance.motion == .wave ? appearance.lift : 0) + (max(0, appearance.sideEffectHeight - appearance.font.pointSize) / 2)
     }
     // Gaussian blur needs roughly three radii before its tail is invisible.
     // Reserve that space inside the canvas and transparent window on all sides.
@@ -158,7 +158,7 @@ enum LyricsDisplayMetrics {
     }
     static func maximumHeight(_ appearance: LyricsAppearance) -> CGFloat {
         let ink = max(appearance.font.ascender - appearance.font.descender, appearance.font.pointSize * 1.2)
-        return topInset(appearance) + max(ink, appearance.hasOrnaments ? appearance.sideHeight : 0)
+        return topInset(appearance) + max(ink, appearance.sideEffectHeight)
             + (appearance.motion == .dock ? appearance.fontSize * appearance.dockAmount : 0) + effectInset(appearance)
             + secondaryHeight(appearance, count: secondaryCount(appearance))
     }
@@ -172,7 +172,7 @@ enum LyricsDisplayMetrics {
         return canvasHeight(shape: shape, appearance: appearance) + secondaryHeight(appearance, count: count)
     }
     fileprivate static func canvasHeight(shape: LyricShape, appearance: LyricsAppearance) -> CGFloat {
-        topInset(appearance) + max(shape.height, appearance.hasOrnaments ? appearance.sideHeight : 0) + (appearance.motion == .dock ? appearance.fontSize * appearance.dockAmount : 0) + effectInset(appearance)
+        topInset(appearance) + max(shape.height, appearance.sideEffectHeight, appearance.hasOrnaments ? appearance.font.pointSize : 0) + (appearance.motion == .dock ? appearance.fontSize * appearance.dockAmount : 0) + effectInset(appearance)
     }
 }
 
@@ -183,14 +183,13 @@ struct LyricsDisplayView: View {
     var playing = true
     var demo = false
     var spectrum: LyricsSpectrum? = nil
-    var demonstrateSpectrum = false
     @State private var shapeMemo = LyricViewShapeMemo()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let display = LyricsDisplayCache.document(document, variant: appearance.variant)
         GeometryReader { geometry in
             TimelineView(.animation(minimumInterval: document.hasWordTiming ? 1.0 / 60 : 1.0 / 30, paused: !playing)) { timeline in
-                let time = demo ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 15) : elapsed(timeline.date)
+                let time = demo ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: LyricsDocument.demoDuration) : elapsed(timeline.date)
                 let index = display.index(at: time)
                 let line = index.map { display.lines[$0] }
                 let shape = shapeMemo.shape(line, appearance: appearance, width: geometry.size.width)
@@ -216,14 +215,6 @@ struct LyricsDisplayView: View {
                     let reach = 1.2
                     return distance < reach ? pow(cos(distance / reach * .pi / 2), 2) * motionActivation : 0
                 }
-                let ornamentTextWidth = shape.rowWidths.indices.map { row -> CGFloat in
-                    let expansion = shape.glyphs.indices.reduce(CGFloat(0)) { total, i in
-                        guard shape.glyphs[i].row == row else { return total }
-                        let dock = motion == .dock ? appearance.dockAmount * envelopes[i] : 0
-                        return total + shape.glyphs[i].width * (dock + elasticWidth * elasticEnvelopes[i])
-                    }
-                    return shape.rowWidths[row] + expansion
-                }.max() ?? 0
                 VStack(spacing: 0) {
                     Canvas(rendersAsynchronously: true) { context, size in
                         guard let line else { return }
@@ -374,13 +365,23 @@ struct LyricsDisplayView: View {
                             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: max(0, (edge - 14) / geometry.size.width)), .init(color: .white, location: edge / geometry.size.width), .init(color: .white, location: min(1, (edge + viewport) / geometry.size.width)), .init(color: .clear, location: min(1, (edge + viewport + 14) / geometry.size.width)), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
                         } else { Color.white }
                     }
-                    .overlay {
-                        if appearance.hasOrnaments, line != nil {
-                            LyricsOrnamentsView(appearance: appearance, textWidth: overflow ? viewport : ornamentTextWidth, centerY: LyricsDisplayMetrics.topInset(appearance) + shape.height / 2, spectrum: spectrum, demonstration: demo || demonstrateSpectrum, paused: !playing)
-                        }
-                    }
                     .id(line?.start)
                     .transition(lineTransition)
+                    .overlay {
+                        let centerY = LyricsDisplayMetrics.topInset(appearance) + appearance.font.pointSize / 2
+                        switch appearance.resolvedSideEffect {
+                        case .off:
+                            EmptyView()
+                        case .interlude:
+                            if playing, let progress = display.interludeProgress(at: time) {
+                                LyricsInterludeView(appearance: appearance, viewport: viewport, centerY: centerY, progress: progress)
+                            }
+                        case .audio:
+                            if playing, line != nil {
+                                LyricsOrnamentsView(appearance: appearance, viewport: viewport, centerY: centerY, spectrum: spectrum, demonstration: demo)
+                            }
+                        }
+                    }
                     if appearance.showNext || (appearance.showsTranslation && line?.translation != nil)
                         || (appearance.showsRomanization && line?.romanization != nil) {
                         VStack(spacing: 2) {

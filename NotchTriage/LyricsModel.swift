@@ -39,15 +39,44 @@ struct LyricsDocument: Codable, Equatable, Sendable {
         return low > 0 ? low - 1 : nil
     }
 
+    /// Progress through an upcoming vocal entrance. Plain LRC has no reliable
+    /// end time for a sung line, so it can only show the first entrance.
+    func interludeProgress(at time: Double) -> Double? {
+        guard time.isFinite, time >= 0 else { return nil }
+        let current = index(at: time)
+        let next = current.map { $0 + 1 } ?? 0
+        guard lines.indices.contains(next) else { return nil }
+        let entrance = lines[next].start
+        let previousEnd: Double
+        if let current {
+            let line = lines[current]
+            let wordEnd = line.words.lazy.filter {
+                $0.start.isFinite && $0.end.isFinite && $0.end - $0.start >= 0.02
+                    && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }.map(\.end).max()
+            guard let wordEnd, line.end.isFinite else { return nil }
+            previousEnd = max(line.end, wordEnd)
+        } else {
+            previousEnd = 0
+        }
+        guard entrance.isFinite, entrance - previousEnd >= 2.5 else { return nil }
+        let cueStart = max(previousEnd, entrance - 6)
+        guard time >= cueStart, time < entrance else { return nil }
+        return (time - cueStart) / (entrance - cueStart)
+    }
+
+    static let demoDuration = 18.0
     static let demo: LyricsDocument = {
         let phrases = ["让音乐轻轻流过夜色", "每一个字 都有自己的光", "Follow the rhythm of the night"]
         let translations = ["Let the music drift through the night", "Every word has a light of its own", "跟随夜晚的节奏"]
         let romanizations = ["Ràng yīnyuè qīngqīng liúguò yèsè", "Měi yí ge zì dōu yǒu zìjǐ de guāng"]
+        let starts = [0.0, 8.0, 13.0]
         return LyricsDocument(lines: phrases.enumerated().map { index, text in
-            let start = Double(index) * 5
+            let start = starts[index]
+            let vocalDuration = index == 0 ? 4.0 : 4.4
             let units = text.contains("Follow") ? text.split(separator: " ").map { String($0) + " " } : text.map(String.init)
-            let step = 4.4 / Double(units.count)
-            return LyricLine(start: start, end: start + 5, text: units.joined(), words: units.enumerated().map {
+            let step = vocalDuration / Double(units.count)
+            return LyricLine(start: start, end: start + vocalDuration, text: units.joined(), words: units.enumerated().map {
                 LyricWord(text: $0.element, start: start + Double($0.offset) * step, end: start + Double($0.offset + 1) * step)
             }, translation: translations[index], romanization: romanizations.indices.contains(index) ? romanizations[index] : nil)
         }, source: "示意动画")

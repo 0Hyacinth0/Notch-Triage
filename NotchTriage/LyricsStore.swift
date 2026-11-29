@@ -46,9 +46,29 @@ enum LyricsVisualStyle: String, Codable, CaseIterable {
         }
     }
 }
+enum LyricsSideEffect: String, Codable, CaseIterable {
+    case off, interlude, audio
+
+    var title: String {
+        switch self {
+        case .off: "关闭"
+        case .interlude: "间奏提示"
+        case .audio: "音乐律动"
+        }
+    }
+}
+
 enum LyricsOrnamentStyle: String, Codable, CaseIterable {
-    case spectrum, waveform, ripple
-    var title: String { switch self { case .spectrum: return "柔光频谱"; case .waveform: return "流动波形"; case .ripple: return "水波纹" } }
+    case pulse, spectrum, waveform, ripple
+
+    var title: String {
+        switch self {
+        case .pulse: "音乐短线"
+        case .spectrum: "柔光频谱"
+        case .waveform: "流动波形"
+        case .ripple: "水波纹"
+        }
+    }
 }
 enum LyricsFontWeight: String, Codable, CaseIterable {
     case automatic, regular, medium, semibold, bold, heavy
@@ -124,18 +144,28 @@ struct LyricsAppearance: Codable, Equatable {
     var glowEnd: RingColor? = LyricsLightPreset.aurora.colors.1
     var glowSpread: Double? = 0.55
     var breathing: Bool? = true
-    var ornaments: Bool? = false
-    var ornamentStyle: LyricsOrnamentStyle? = .spectrum
+    var sideEffect: LyricsSideEffect?
+    // Preserve the old enable and audio opt-in when loading saved appearances.
+    var ornaments: Bool?
+    var ornamentStyle: LyricsOrnamentStyle?
     var ornamentGap: Double? = 18
     var ornamentWidth: Double? = 64
     var ornamentHeight: Double? = 36
     var spectrumEnabled: Bool? = false
-    var ornament: LyricsOrnamentStyle { ornamentStyle ?? .spectrum }
+    var resolvedSideEffect: LyricsSideEffect {
+        if let sideEffect { return sideEffect }
+        guard ornaments == true else { return .off }
+        return capturesSpectrum ? .audio : .interlude
+    }
+    var ornament: LyricsOrnamentStyle { ornamentStyle ?? .pulse }
+    var sideEffectWidth: Double { resolvedSideEffect == .interlude ? 44 : sideWidth }
+    var sideEffectGap: Double { resolvedSideEffect == .interlude ? 12 : sideGap }
+    var sideEffectHeight: Double { resolvedSideEffect == .audio && ornament != .pulse ? sideHeight : 0 }
     var sideGap: Double { max(0, min(160, ornamentGap ?? 18)) }
     var sideWidth: Double { max(24, min(180, ornamentWidth ?? 64)) }
     var sideHeight: Double { max(8, min(120, ornamentHeight ?? 36)) }
     var capturesSpectrum: Bool { spectrumEnabled ?? false }
-    var ornamentSpace: Double { hasOrnaments ? (sideWidth + sideGap) * 2 : 0 }
+    var ornamentSpace: Double { hasOrnaments ? (sideEffectWidth + sideEffectGap) * 2 : 0 }
     var chineseVariant: LyricsChineseVariant? = .simplified
     var estimatedAnimation: Bool? = false
     var showTranslation: Bool? = false
@@ -147,7 +177,7 @@ struct LyricsAppearance: Codable, Equatable {
     var spread: Double { max(0, min(1, glowSpread ?? 0.45)) }
     var style: LyricsVisualStyle { visualStyle ?? .classic }
     var hasBreathing: Bool { breathing ?? false }
-    var hasOrnaments: Bool { ornaments ?? false }
+    var hasOrnaments: Bool { resolvedSideEffect != .off }
     var endColor: RingColor { glowEnd ?? highlight }
     var outerGlowRadius: Double { glow > 0 ? (4 + fontSize * (0.12 + spread * 0.3)) : 0 }
     mutating func apply(_ preset: LyricsLightPreset) {
@@ -528,8 +558,11 @@ struct LyricsAppearance: Codable, Equatable {
         if let data = try? JSONEncoder().encode(cache) { try? data.write(to: cacheURL, options: .atomic) }
     }
     private func updateSpectrum() {
-        if !appearance.capturesSpectrum { spectrum.disable(); return }
-        spectrum.setActive(spectrumVisible && running && !suspended && appearance.enabled && appearance.hasOrnaments && appearance.capturesSpectrum && isPlaybackProgressing)
+        guard appearance.resolvedSideEffect == .audio, appearance.capturesSpectrum else {
+            spectrum.disable()
+            return
+        }
+        spectrum.setActive(spectrumVisible && running && !suspended && appearance.enabled && isPlaybackProgressing)
     }
     private func updateClockRecovery() {
         guard running, !suspended, appearance.enabled, media.isPlaying,

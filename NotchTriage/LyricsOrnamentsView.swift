@@ -1,19 +1,56 @@
 import SwiftUI
 
+struct LyricsInterludeView: View {
+    var appearance: LyricsAppearance
+    var viewport: CGFloat
+    var centerY: CGFloat
+    var progress: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Canvas { context, size in
+            let gap = appearance.sideEffectGap
+            let width = min(appearance.sideEffectWidth, size.width / 2 - viewport / 2 - gap - 4)
+            guard width >= 10 else { return }
+            let position = reduceMotion ? 0.75 : progress * progress * (3 - 2 * progress)
+            let fade = reduceMotion ? 0.85 : min(1, progress * 9, (1 - progress) * 12)
+            let opacity = appearance.sideOpacity * 0.65 * fade
+            let length = width * (0.68 - 0.4 * position)
+            let colors = Gradient(colors: [
+                appearance.endColor.color.opacity(0),
+                appearance.highlight.color.opacity(opacity * 0.45),
+                appearance.highlight.color.opacity(opacity)
+            ])
+            for direction in [-1.0, 1.0] {
+                let edge = size.width / 2 + direction * (viewport / 2 + gap)
+                let inner = edge + direction * width * 0.28 * (1 - position)
+                let outer = inner + direction * length
+                let path = Path(roundedRect: CGRect(x: min(inner, outer), y: centerY - 0.9, width: length, height: 1.8), cornerRadius: 0.9)
+                context.fill(path, with: .linearGradient(
+                    colors,
+                    startPoint: CGPoint(x: outer, y: centerY),
+                    endPoint: CGPoint(x: inner, y: centerY)
+                ))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct LyricsOrnamentsView: View {
     var appearance: LyricsAppearance
-    var textWidth: CGFloat
+    var viewport: CGFloat
     var centerY: CGFloat
     var spectrum: LyricsSpectrum?
     var demonstration: Bool
-    var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
             if let spectrum, !demonstration {
-                LiveLyricsOrnaments(appearance: appearance, textWidth: textWidth, centerY: centerY, spectrum: spectrum, reduceMotion: reduceMotion, paused: paused)
+                LiveLyricsOrnaments(appearance: appearance, viewport: viewport, centerY: centerY, spectrum: spectrum, reduceMotion: reduceMotion)
             } else {
-                LyricsOrnamentCanvas(appearance: appearance, textWidth: textWidth, centerY: centerY, frame: .silent, demonstration: demonstration, reduceMotion: reduceMotion, paused: paused)
+                LyricsOrnamentCanvas(appearance: appearance, viewport: viewport, centerY: centerY, frame: .silent, demonstration: demonstration, reduceMotion: reduceMotion)
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
@@ -21,39 +58,47 @@ struct LyricsOrnamentsView: View {
 }
 private struct LiveLyricsOrnaments: View {
     var appearance: LyricsAppearance
-    var textWidth: CGFloat
+    var viewport: CGFloat
     var centerY: CGFloat
     @ObservedObject var spectrum: LyricsSpectrum
     var reduceMotion: Bool
-    var paused = false
     var body: some View {
-        LyricsOrnamentCanvas(appearance: appearance, textWidth: textWidth, centerY: centerY, frame: spectrum.frame, demonstration: false, reduceMotion: reduceMotion, paused: paused)
+        LyricsOrnamentCanvas(appearance: appearance, viewport: viewport, centerY: centerY, frame: spectrum.frame, demonstration: false, reduceMotion: reduceMotion)
     }
 }
 private struct LyricsOrnamentCanvas: View {
     var appearance: LyricsAppearance
-    var textWidth: CGFloat
+    var viewport: CGFloat
     var centerY: CGFloat
     var frame: LyricsSpectrumFrame
     var demonstration: Bool
     var reduceMotion: Bool
-    var paused = false
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: paused || reduceMotion || (!demonstration && frame.bands.allSatisfy { $0 < 0.001 } && frame.previous.allSatisfy { $0 < 0.001 }))) { timeline in
+        let silent = !demonstration && frame.bands.allSatisfy { $0 < 0.001 }
+            && frame.previous.allSatisfy { $0 < 0.001 }
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || silent)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             let levels = levels(at: time).map { min(1, $0 * appearance.sideSensitivity) }
             Canvas { context, size in
-                let width = appearance.sideWidth
-                let height = appearance.sideHeight
-                // Anchor to the actual longest rendered row, not the window width.
+                let gap = appearance.sideEffectGap
+                let width = min(appearance.sideEffectWidth, size.width / 2 - viewport / 2 - gap - 4)
+                let height = appearance.sideEffectHeight
+                let energy = levels.reduce(0, +) / Double(levels.count)
+                guard width >= 10, energy > 0.005 else { return }
                 for side in 0..<2 {
-                    let edge = size.width / 2 + (side == 0 ? -1 : 1) * (textWidth / 2 + appearance.sideGap)
+                    let edge = size.width / 2 + (side == 0 ? -1 : 1) * (viewport / 2 + gap)
                     let origin = side == 0 ? edge - width : edge
                     let rect = CGRect(x: origin, y: centerY - height / 2, width: width, height: height)
                     let colors = side == 0 ? [appearance.endColor.color, appearance.highlight.color] : [appearance.highlight.color, appearance.endColor.color]
                     let gradient = GraphicsContext.Shading.linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: rect.minX, y: rect.midY), endPoint: CGPoint(x: rect.maxX, y: rect.midY))
-                    let energy = levels.reduce(0, +) / Double(levels.count)
                     switch appearance.ornament {
+                    case .pulse:
+                        let length = width * (0.35 + energy * 0.65)
+                        let x = side == 0 ? edge - length : edge
+                        let path = Path(roundedRect: CGRect(x: x, y: centerY - 1, width: length, height: 2), cornerRadius: 1)
+                        var ink = context
+                        ink.opacity = min(0.8, 0.30 + energy * 0.65)
+                        ink.fill(path, with: gradient)
                     case .spectrum:
                         let pitch = width / Double(levels.count)
                         for i in levels.indices {
@@ -83,18 +128,13 @@ private struct LyricsOrnamentCanvas: View {
                             stroke(path, context: context, gradient: gradient, width: trace == 0 ? 1.8 : 1, opacity: trace == 0 ? 0.9 : 0.35, activation: energy)
                         }
                     case .ripple:
-                        if energy < 0.005 || reduceMotion {
-                            let path = Path(ellipseIn: rect.insetBy(dx: width * 0.38, dy: height * 0.30))
-                            stroke(path, context: context, gradient: gradient, width: 1, opacity: 0.18, activation: 0)
-                        } else {
-                            for ring in 0..<4 {
-                                let phase = (time * 0.55 + Double(ring) / 4).truncatingRemainder(dividingBy: 1)
-                                let scale = 0.16 + phase * 0.84
-                                let waveHeight = height * scale * (0.35 + energy * 0.65)
-                                let waveWidth = width * scale
-                                let path = Path(ellipseIn: CGRect(x: rect.midX - waveWidth / 2, y: rect.midY - waveHeight / 2, width: waveWidth, height: waveHeight))
-                                stroke(path, context: context, gradient: gradient, width: 1.1 + energy, opacity: (1 - phase) * (0.3 + energy * 0.7), activation: energy)
-                            }
+                        for ring in 0..<4 {
+                            let phase = (time * 0.55 + Double(ring) / 4).truncatingRemainder(dividingBy: 1)
+                            let scale = 0.16 + phase * 0.84
+                            let waveHeight = height * scale * (0.35 + energy * 0.65)
+                            let waveWidth = width * scale
+                            let path = Path(ellipseIn: CGRect(x: rect.midX - waveWidth / 2, y: rect.midY - waveHeight / 2, width: waveWidth, height: waveHeight))
+                            stroke(path, context: context, gradient: gradient, width: 1.1 + energy, opacity: (1 - phase) * (0.3 + energy * 0.7), activation: energy)
                         }
                     }
                 }

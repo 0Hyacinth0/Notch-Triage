@@ -779,3 +779,15 @@
 "结束桌面预览" = "End Desktop Preview";
 "在桌面预览 30 秒" = "Preview on Desktop for 30 Seconds";
 "距顶部区域间隔" = "Gap Below Top Area";
+
+/* Lyrics Side Cues */
+"两侧提示" = "Side Cues";
+"两侧效果" = "Side Effect";
+"间奏提示" = "Interlude Cue";
+"音乐律动" = "Audio Visualizer";
+"音乐短线" = "Audio Lines";
+"提示不透明度" = "Cue Opacity";
+"律动样式与细节" = "Visualizer Style & Details";
+"前奏或较长的间奏中，短线向内收拢，提示下一句即将开始。预览里第一句与第二句之间有一段示例间奏。" = "During an intro or longer break, the lines draw inward before the next lyric. The preview includes a break between the first two lines.";
+"短线随系统音频起伏。实际显示需要音频权限；无信号或暂停时收起。预览使用示例信号。" = "The lines respond to system audio. Audio permission is required for live playback, and the visualizer hides when paused or silent. The preview uses a sample signal.";
+"频谱分析使用系统输出音频，音频不保存、不上传，也不使用麦克风。系统开启“减少动态效果”时，音乐律动会收起。" = "The visualizer analyzes system audio without storing or uploading it or using the microphone. The visualizer hides when Reduce Motion is enabled.";

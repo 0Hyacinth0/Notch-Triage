@@ -9,7 +9,7 @@ struct LyricsSettingsView: View {
         case typography = "字体与位置"
         case color = "配色与质感"
         case motion = "逐字动画"
-        case ornaments = "两侧律动"
+        case ornaments = "两侧提示"
     }
 
     @State private var appearanceTab: AppearanceTab = .typography
@@ -323,30 +323,42 @@ struct LyricsSettingsView: View {
     }
 
     @ViewBuilder private var ornamentOptions: some View {
-        Toggle("两侧律动装饰", isOn: Binding(get: { store.appearance.hasOrnaments }, set: { store.appearance.ornaments = $0 }))
-        if store.appearance.hasOrnaments {
-            Group {
-                Picker("律动样式", selection: Binding(get: { store.appearance.ornament }, set: { store.appearance.ornamentStyle = $0 })) {
+        Picker("两侧效果", selection: option(\.sideEffect, resolved: \.resolvedSideEffect)) {
+            ForEach(LyricsSideEffect.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+        }
+        .pickerStyle(.segmented)
+
+        switch store.appearance.resolvedSideEffect {
+        case .off:
+            EmptyView()
+        case .interlude:
+            Text("前奏或较长的间奏中，短线向内收拢，提示下一句即将开始。预览里第一句与第二句之间有一段示例间奏。")
+                .font(.caption).foregroundStyle(.secondary)
+            slider("提示不透明度", value: option(\.ornamentOpacity, resolved: \.sideOpacity), range: 0.1...1, suffix: "")
+        case .audio:
+            Toggle("启用真实频谱", isOn: option(\.spectrumEnabled, resolved: \.capturesSpectrum))
+            LyricsSpectrumStatus(spectrum: store.spectrum, model: model)
+            Text("短线随系统音频起伏。实际显示需要音频权限；无信号或暂停时收起。预览使用示例信号。")
+                .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup("律动样式与细节") {
+                Picker("律动样式", selection: option(\.ornamentStyle, resolved: \.ornament)) {
                     ForEach(LyricsOrnamentStyle.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
-                }.pickerStyle(.segmented)
-                slider("装饰距文字", value: Binding(get: { store.appearance.sideGap }, set: { store.appearance.ornamentGap = $0 }), range: 0...160, suffix: "pt")
-                slider("单侧装饰宽度", value: Binding(get: { store.appearance.sideWidth }, set: { store.appearance.ornamentWidth = $0 }), range: 24...180, suffix: "pt")
-                slider("装饰高度", value: Binding(get: { store.appearance.sideHeight }, set: { store.appearance.ornamentHeight = $0 }), range: 8...120, suffix: "pt")
+                }
+                slider("装饰距文字", value: option(\.ornamentGap, resolved: \.sideGap), range: 0...160, suffix: "pt")
+                slider("单侧装饰宽度", value: option(\.ornamentWidth, resolved: \.sideWidth), range: 24...180, suffix: "pt")
+                if store.appearance.ornament != .pulse {
+                    slider("装饰高度", value: option(\.ornamentHeight, resolved: \.sideHeight), range: 8...120, suffix: "pt")
+                }
                 slider("装饰不透明度", value: option(\.ornamentOpacity, resolved: \.sideOpacity), range: 0.1...1, suffix: "")
                 slider("频谱灵敏度", value: option(\.ornamentSensitivity, resolved: \.sideSensitivity), range: 0.3...2, suffix: "")
-            }
-            DisclosureGroup("真实频谱与音频权限") {
-                Toggle("启用真实频谱", isOn: Binding(get: { store.appearance.capturesSpectrum }, set: { store.appearance.spectrumEnabled = $0 }))
-                LyricsSpectrumStatus(spectrum: store.spectrum, model: model)
                 HStack {
-                    Button("重试音频连接") { store.retrySpectrum() }.disabled(!store.appearance.capturesSpectrum || !store.appearance.enabled)
+                    Button("重试音频连接") { store.retrySpectrum() }
+                        .disabled(!store.appearance.capturesSpectrum || !store.appearance.enabled)
                     Button("系统音频权限设置") {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
                     }
                 }
-                Text("真实频谱分析系统输出音频，首次启用需要系统音频权限；音频不保存、不上传，也不使用麦克风。关闭歌词、暂停播放或锁屏时停止采集。未启用或没有信号时保持静止。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("预览中的频谱为示意动画；实际显示使用音频信号。系统“减少动态效果”会关闭律动动画。")
+                Text("频谱分析使用系统输出音频，音频不保存、不上传，也不使用麦克风。系统开启“减少动态效果”时，音乐律动会收起。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
