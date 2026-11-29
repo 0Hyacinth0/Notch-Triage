@@ -142,12 +142,17 @@ actor UpdateService {
             "NotchTriage.app",
             isDirectory: true
         )
-        try FileManager.default.copyItem(at: appURL, to: stagedAppURL)
-        try validate(
-            appAt: stagedAppURL,
-            expectedVersion: release.version,
-            currentAppURL: currentAppURL
-        )
+        do {
+            try FileManager.default.copyItem(at: appURL, to: stagedAppURL)
+            try validate(
+                appAt: stagedAppURL,
+                expectedVersion: release.version,
+                currentAppURL: currentAppURL
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: replacementDirectory)
+            throw error
+        }
 
         return PreparedAppUpdate(
             appURL: stagedAppURL,
@@ -511,6 +516,7 @@ enum UpdateServiceError: LocalizedError {
     case invalidSignature(String)
     case missingSigningTeam
     case signingTeamMismatch
+    case rollbackFailed(String, String)
 
     var errorDescription: String? {
         switch self {
@@ -544,6 +550,8 @@ enum UpdateServiceError: LocalizedError {
             return "更新包签名无效：\(detail)"
         case .missingSigningTeam:
             return "当前 App 没有稳定开发者签名，不能自动替换"
+        case .rollbackFailed(let backupPath, let detail):
+            return "无法恢复旧版本（\(detail)）。旧版备份保存在 \(backupPath)"
         case .signingTeamMismatch:
             return "更新包与当前 App 的开发者签名不一致"
         }

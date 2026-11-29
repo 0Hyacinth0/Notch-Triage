@@ -207,7 +207,9 @@ extension AppModel {
             guard !Task.isCancelled,
                   self.clipboardLifecycleGeneration == generation else { return }
             self.replaceClipboardHistoryItems(snapshot)
-            if !loadResult.didCleanPersistedData {
+            if loadResult.didFailToReadPersistence {
+                self.showClipboardFeedback("无法读取已保存的剪贴板历史，请检查存储权限后重新打开应用")
+            } else if !loadResult.didCleanPersistedData {
                 self.showClipboardFeedback("部分旧剪贴板缓存无法删除，请检查本机存储权限")
             }
         }

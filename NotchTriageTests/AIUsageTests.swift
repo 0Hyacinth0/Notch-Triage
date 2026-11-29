@@ -190,4 +190,56 @@ for line in sys.stdin:
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as? NSDictionary, edited as NSDictionary)
     }
 
+    @MainActor
+    func testClaudeBridgeRestoresCommandAndPreservesOtherStatusLineEdits() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = root.appendingPathComponent("settings.json")
+        let support = root.appendingPathComponent("support")
+        let original: [String: Any] = ["statusLine": ["type": "command", "command": "original", "padding": 2]]
+        try JSONSerialization.data(withJSONObject: original).write(to: settings)
+        try ClaudeUsageBridge.install(
+            settingsURL: settings,
+            supportDirectory: support,
+            clientURL: URL(fileURLWithPath: "/usr/bin/true")
+        )
+        var edited = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as? [String: Any])
+        var status = try XCTUnwrap(edited["statusLine"] as? [String: Any])
+        status["padding"] = 7
+        edited["statusLine"] = status
+        try JSONSerialization.data(withJSONObject: edited).write(to: settings)
+
+        try ClaudeUsageBridge.uninstall(settingsURL: settings, supportDirectory: support)
+
+        let restored = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as? NSDictionary
+        let expected: NSDictionary = ["statusLine": ["type": "command", "command": "original", "padding": 7]]
+        XCTAssertEqual(restored, expected)
+    }
+
+    @MainActor
+    func testCredentialRemovalFailurePreservesConnectionForRetry() throws {
+        let suite = "AIUsageTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let connection = AIUsageConnection(provider: .deepseek, name: "Test")
+        defaults.set(try JSONEncoder().encode([connection]), forKey: "aiUsage.connections")
+        var attempts = 0
+        let store = AIUsageStore(defaults: defaults) { id in
+            XCTAssertEqual(id, connection.id)
+            attempts += 1
+            if attempts == 1 { throw AIUsageError.keychainRemoval }
+        }
+        store.selectedID = connection.id
+
+        store.remove(connection)
+        XCTAssertTrue(store.connections.contains(connection))
+        XCTAssertEqual(store.selectedID, connection.id)
+        XCTAssertEqual(store.feedback, AIUsageError.keychainRemoval.errorDescription)
+
+        store.remove(connection)
+        XCTAssertFalse(store.connections.contains(connection))
+        XCTAssertEqual(store.selectedID, AIUsageConnection.codexID)
+    }
+
 }

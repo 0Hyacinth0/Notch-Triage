@@ -27,14 +27,20 @@ enum AIUsageKeychain {
             guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw AIUsageError.keychain }
         } else if status != errSecSuccess { throw AIUsageError.keychain }
     }
-    static func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+    static func remove(_ id: String) throws {
+        let status = SecItemDelete(query(id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw AIUsageError.keychainRemoval
+        }
+    }
 }
 
 enum AIUsageError: LocalizedError {
-    case keychain, noKey, noData, invalidResponse, http(Int), configuration(String)
+    case keychain, keychainRemoval, noKey, noData, invalidResponse, http(Int), configuration(String)
     var errorDescription: String? {
         switch self {
         case .keychain: return "无法访问钥匙串；凭证未保存"
+        case .keychainRemoval: return "无法删除钥匙串中的凭证，连接已保留，请重试"
         case .noKey: return "未配置 API Key 或 Token"
         case .noData: return "平台暂未提供可显示的用量数据"
         case .invalidResponse: return "平台返回格式已变化，请更新应用或检查账户类型"

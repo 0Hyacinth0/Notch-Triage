@@ -383,6 +383,25 @@ final class ClipboardStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: unmanagedFile.path))
     }
 
+    func testUnreadableIndexSurvivesLoadAndSubsequentCapture() async throws {
+        let url = persistenceURL()
+        let writer = ClipboardStore(policy: .oneDay, persistenceURL: url)
+        _ = await writer.add(.text("previous history"))
+        let original = try Data(contentsOf: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+
+        let reader = ClipboardStore(policy: .oneDay, persistenceURL: url)
+        let loadResult = await reader.load()
+        XCTAssertTrue(loadResult.didFailToReadPersistence)
+        let captureResult = await reader.add(.text("new capture"))
+        XCTAssertEqual(captureResult, .rejected(.persistenceFailed))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        let recovered = await reader.load()
+        XCTAssertEqual(recovered.items.map(\.payload), [.text("previous history")])
+    }
+
     func testInvalidFileURLsAreRejectedAndStandardized() async throws {
         let file = try makeFileURL(named: "file.txt")
         let variant = temporaryDirectory

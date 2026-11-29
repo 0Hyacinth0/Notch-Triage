@@ -88,9 +88,13 @@ struct AIUsageSettingsView: View {
         ) {
             Button("取消", role: .cancel) { removeTarget = nil }
             Button("移除", role: .destructive) {
-                if let connection = removeTarget { usage.remove(connection) }
+                if let connection = removeTarget {
+                    usage.remove(connection)
+                    if !usage.connections.contains(where: { $0.id == connection.id }) {
+                        inspectedID = AIUsageConnection.codexID
+                    }
+                }
                 removeTarget = nil
-                inspectedID = AIUsageConnection.codexID
             }
         } message: {
             Text("会删除本机保存的凭证和连接；Claude 连接还会恢复原状态栏配置。")

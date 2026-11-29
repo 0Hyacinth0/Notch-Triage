@@ -11,6 +11,7 @@ final class AIUsageStore: ObservableObject {
     }
     @Published var feedback: String?
     private let defaults: UserDefaults
+    private let removeCredential: (String) throws -> Void
     private var tasks: [String: Task<Void, Never>] = [:]
     private var generations: [String: UUID] = [:]
     var selected: AIUsageConnection { connections.first { $0.id == selectedID } ?? .codex }
@@ -33,8 +34,12 @@ final class AIUsageStore: ObservableObject {
                 value?.title ?? (snapshot?.note.isEmpty == false ? snapshot!.note : selectedHealth.message),
                 stale ? "上次读取 · 数据可能已过期" : (snapshot?.note.isEmpty == false ? snapshot!.note : selected.provider.title))
     }
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        removeCredential: @escaping (String) throws -> Void = AIUsageKeychain.remove
+    ) {
         self.defaults = defaults
+        self.removeCredential = removeCredential
         if let data = defaults.data(forKey: "aiUsage.connections"),
            let restored = try? JSONDecoder().decode([AIUsageConnection].self, from: data) {
             var ids = Set<String>()
@@ -80,9 +85,12 @@ final class AIUsageStore: ObservableObject {
     func remove(_ connection: AIUsageConnection) {
         guard connection.id != AIUsageConnection.codexID else { return }
         do {
-            if connection.provider == .claude { try ClaudeUsageBridge.uninstall() }
+            if connection.provider == .claude {
+                try ClaudeUsageBridge.uninstall()
+            } else if !connection.provider.isLocal {
+                try removeCredential(connection.id)
+            }
             cancel(connection.id)
-            AIUsageKeychain.remove(connection.id)
             snapshots.removeValue(forKey: connection.id); health.removeValue(forKey: connection.id)
             connections.removeAll { $0.id == connection.id }; save()
             if selectedID == connection.id { selectedID = AIUsageConnection.codexID }

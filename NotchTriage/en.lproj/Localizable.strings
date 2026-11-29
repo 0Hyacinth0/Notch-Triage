@@ -731,3 +731,5 @@
 "已连接" = "Connected";
 "需检查" = "Check Connection";
 "连接设置与诊断" = "Connection Settings and Diagnostics";
+
+"无法删除钥匙串中的凭证，连接已保留，请重试" = "Could not remove the credential from Keychain. The connection was kept. Please try again.";

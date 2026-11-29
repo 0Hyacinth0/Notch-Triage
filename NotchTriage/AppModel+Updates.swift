@@ -152,29 +152,25 @@ extension AppModel {
                         }
                     }
                 )
-                guard !Task.isCancelled else { return }
+                defer { try? FileManager.default.removeItem(at: preparedUpdate.replacementDirectory) }
+                try Task.checkCancellation()
                 updateDownloadProgress = AppUpdateDownloadProgress(
                     receivedBytes: Int64(release.assetSize),
                     totalBytes: Int64(release.assetSize)
                 )
                 updateStatus = .installing(release.version)
 
-                let installedURL = try FileManager.default.replaceItemAt(
-                    currentAppURL,
-                    withItemAt: preparedUpdate.appURL,
-                    backupItemName: nil,
-                    options: [.usingNewMetadataOnly]
-                ) ?? currentAppURL
-
-                let configuration = NSWorkspace.OpenConfiguration()
-                configuration.activates = false
-                configuration.createsNewApplicationInstance = true
-                configuration.allowsRunningApplicationSubstitution = false
-                configuration.promptsUserIfNeeded = true
-                _ = try await NSWorkspace.shared.openApplication(
-                    at: installedURL,
-                    configuration: configuration
-                )
+                try await preparedUpdate.install(replacing: currentAppURL) { installedURL in
+                    let configuration = NSWorkspace.OpenConfiguration()
+                    configuration.activates = false
+                    configuration.createsNewApplicationInstance = true
+                    configuration.allowsRunningApplicationSubstitution = false
+                    configuration.promptsUserIfNeeded = true
+                    _ = try await NSWorkspace.shared.openApplication(
+                        at: installedURL,
+                        configuration: configuration
+                    )
+                }
                 NSApp.terminate(nil)
             } catch is CancellationError {
                 updateDownloadProgress = nil
@@ -285,5 +281,45 @@ extension AppModel {
             .path
         return path.hasPrefix("/Applications/")
             || path.hasPrefix(userApplications + "/")
+    }
+}
+
+extension PreparedAppUpdate {
+    @MainActor
+    func install(replacing currentAppURL: URL, launch: (URL) async throws -> Void) async throws {
+        let fileManager = FileManager.default
+        let backupName = ".notch-triage-backup-\(UUID().uuidString).app"
+        let backupURL = currentAppURL.deletingLastPathComponent().appendingPathComponent(backupName)
+        do {
+            let installedURL = try fileManager.replaceItemAt(
+                currentAppURL,
+                withItemAt: appURL,
+                backupItemName: backupName,
+                options: [.usingNewMetadataOnly, .withoutDeletingBackupItem]
+            ) ?? currentAppURL
+            try await launch(installedURL)
+        } catch let installationError {
+            if fileManager.fileExists(atPath: backupURL.path) {
+                do {
+                    // Keep the backup intact until restoration has committed.
+                    let restoreURL = replacementDirectory.appendingPathComponent("Restore.app")
+                    try fileManager.copyItem(at: backupURL, to: restoreURL)
+                    if fileManager.fileExists(atPath: currentAppURL.path) {
+                        _ = try fileManager.replaceItemAt(
+                            currentAppURL,
+                            withItemAt: restoreURL,
+                            options: [.usingNewMetadataOnly]
+                        )
+                    } else {
+                        try fileManager.moveItem(at: restoreURL, to: currentAppURL)
+                    }
+                    try? fileManager.removeItem(at: backupURL)
+                } catch {
+                    throw UpdateServiceError.rollbackFailed(backupURL.path, error.localizedDescription)
+                }
+            }
+            throw installationError
+        }
+        try? fileManager.removeItem(at: backupURL)
     }
 }

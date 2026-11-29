@@ -6,6 +6,7 @@ struct ClipboardLoadResult: Equatable, Sendable {
     let discardedCount: Int
     let wasCorrupt: Bool
     let didReadPersistence: Bool
+    let didFailToReadPersistence: Bool
     let didCleanPersistedData: Bool
 
     var loadedCount: Int {
@@ -55,6 +56,7 @@ actor ClipboardStore {
 
     private let now: @Sendable () -> Date
     private var items: [ClipboardHistoryItem]
+    private var persistenceReadFailed = false
     private(set) var lastPersistenceCleanupSucceeded = true
 
     init(
@@ -117,6 +119,7 @@ actor ClipboardStore {
     @discardableResult
     func load() -> ClipboardLoadResult {
         guard retentionPolicy != .session else {
+            persistenceReadFailed = false
             let persistence = Self.removePersistence(at: persistenceURL)
             lastPersistenceCleanupSucceeded = persistence.didCommit
                 && persistence.didCleanStaleData
@@ -126,15 +129,27 @@ actor ClipboardStore {
                 discardedCount: 0,
                 wasCorrupt: false,
                 didReadPersistence: false,
+                didFailToReadPersistence: false,
                 didCleanPersistedData: lastPersistenceCleanupSucceeded
             )
         }
 
-        let loaded = Self.readItems(
-            from: persistenceURL,
-            policy: retentionPolicy,
-            now: now()
-        )
+        let loaded: ReadResult
+        do {
+            loaded = try Self.readItems(from: persistenceURL, policy: retentionPolicy, now: now())
+            persistenceReadFailed = false
+        } catch {
+            persistenceReadFailed = true
+            lastPersistenceCleanupSucceeded = false
+            return ClipboardLoadResult(
+                items: items,
+                discardedCount: 0,
+                wasCorrupt: false,
+                didReadPersistence: false,
+                didFailToReadPersistence: true,
+                didCleanPersistedData: false
+            )
+        }
         items = loaded.items
 
         let persistence: PersistenceResult
@@ -155,6 +170,7 @@ actor ClipboardStore {
             discardedCount: loaded.discardedCount,
             wasCorrupt: loaded.wasCorrupt,
             didReadPersistence: loaded.didReadPersistence,
+            didFailToReadPersistence: false,
             didCleanPersistedData: lastPersistenceCleanupSucceeded
         )
     }
@@ -392,7 +408,7 @@ actor ClipboardStore {
         let removedCount = items.count
         let previousItems = items
         items.removeAll(keepingCapacity: false)
-        let persistence = persistIfNeeded()
+        let persistence = Self.removePersistence(at: persistenceURL)
         lastPersistenceCleanupSucceeded = persistence.didCleanStaleData
         guard persistence.didCommit else {
             items = previousItems
@@ -402,6 +418,7 @@ actor ClipboardStore {
                 didCleanPersistedData: false
             )
         }
+        persistenceReadFailed = false
         return ClipboardClearResult(
             removedCount: removedCount,
             didSucceed: true,
@@ -432,6 +449,7 @@ actor ClipboardStore {
             items = previousItems
             return items
         }
+        if policy == .session { persistenceReadFailed = false }
         return items
     }
 
@@ -464,6 +482,11 @@ actor ClipboardStore {
     private func persistIfNeeded() -> PersistenceResult {
         guard retentionPolicy != .session else {
             return Self.removePersistence(at: persistenceURL)
+        }
+        // A failed load left an unknown history on disk. Only an explicit
+        // clear, session-only policy, or successful reload may replace it.
+        guard !persistenceReadFailed else {
+            return PersistenceResult(didCommit: false, didCleanStaleData: false)
         }
         guard !items.isEmpty else {
             return Self.removePersistence(at: persistenceURL)
@@ -575,7 +598,7 @@ actor ClipboardStore {
             }
         }
 
-        func materialized(imageDirectory: URL?) -> ClipboardHistoryItem? {
+        func materialized(imageDirectory: URL?) throws -> ClipboardHistoryItem? {
             let materializedPayload: ClipboardPayload
             switch payload {
             case .text(let value):
@@ -585,8 +608,8 @@ actor ClipboardStore {
             case .image(let fileName, let mimeType):
                 guard let imageDirectory,
                       Self.isSafeSidecarName(fileName),
-                      let data = try? Data(
-                        contentsOf: imageDirectory.appendingPathComponent(fileName),
+                      let data = try ClipboardStore.readIfPresent(
+                        imageDirectory.appendingPathComponent(fileName),
                         options: [.mappedIfSafe]
                       ) else {
                     return nil
@@ -677,12 +700,23 @@ actor ClipboardStore {
         }
     }
 
+    private static func readIfPresent(
+        _ url: URL,
+        options: Data.ReadingOptions = []
+    ) throws -> Data? {
+        do {
+            return try Data(contentsOf: url, options: options)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
     private static func readItems(
         from url: URL?,
         policy: ClipboardRetentionPolicy,
         now: Date
-    ) -> ReadResult {
-        guard let url, let data = try? Data(contentsOf: url) else {
+    ) throws -> ReadResult {
+        guard let url, let data = try readIfPresent(url) else {
             return ReadResult(
                 items: [],
                 discardedCount: 0,
@@ -698,8 +732,8 @@ actor ClipboardStore {
         let needsRewrite: Bool
         if let persistedItems = try? decoder.decode([PersistedItem].self, from: data) {
             let imageDirectory = imageDirectory(for: url)
-            decoded = persistedItems.compactMap {
-                $0.materialized(imageDirectory: imageDirectory)
+            decoded = try persistedItems.compactMap {
+                try $0.materialized(imageDirectory: imageDirectory)
             }
             unreadableSidecarCount = persistedItems.count - decoded.count
             needsRewrite = false

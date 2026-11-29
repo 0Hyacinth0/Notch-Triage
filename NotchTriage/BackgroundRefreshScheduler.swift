@@ -37,21 +37,27 @@ final class BackgroundRefreshScheduler {
 
     private struct ScheduledJob {
         let job: Job
-        var nextFireUptime: TimeInterval
+        var deadline: TimeInterval
     }
 
+    private let now: () -> TimeInterval
     private var jobs: [ScheduledJob]
     private var timer: Timer?
     private(set) var isSuspended = false
     private(set) var isInteractive = false
     private var isStarted = false
 
-    init(jobs: [Job]) {
-        let now = ProcessInfo.processInfo.systemUptime
+    init(jobs: [Job], now: (() -> TimeInterval)? = nil) {
+        let origin = ContinuousClock.now
+        self.now = now ?? {
+            let elapsed = origin.duration(to: .now).components
+            return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        }
+        let now = self.now()
         self.jobs = jobs.map {
             ScheduledJob(
                 job: $0,
-                nextFireUptime: now + $0.compactInterval
+                deadline: now + $0.compactInterval
             )
         }
     }
@@ -72,10 +78,10 @@ final class BackgroundRefreshScheduler {
         guard isInteractive != interactive else { return }
         isInteractive = interactive
 
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now()
         for index in jobs.indices {
-            jobs[index].nextFireUptime = min(
-                jobs[index].nextFireUptime,
+            jobs[index].deadline = min(
+                jobs[index].deadline,
                 now + interval(for: jobs[index].job)
             )
         }
@@ -94,42 +100,43 @@ final class BackgroundRefreshScheduler {
 
     func refreshAll() {
         guard !isSuspended else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now()
         for index in jobs.indices {
             jobs[index].job.action()
-            jobs[index].nextFireUptime = now + interval(for: jobs[index].job)
+            jobs[index].deadline = now + interval(for: jobs[index].job)
         }
         scheduleNextTimer()
     }
 
     func reschedule(_ id: JobID, after delay: TimeInterval) {
         guard let index = jobs.firstIndex(where: { $0.job.id == id }) else { return }
-        let requestedFire = ProcessInfo.processInfo.systemUptime + max(1, delay)
-        jobs[index].nextFireUptime = min(
-            jobs[index].nextFireUptime,
+        let requestedFire = now() + max(1, delay)
+        jobs[index].deadline = min(
+            jobs[index].deadline,
             requestedFire
         )
         scheduleNextTimer()
     }
 
     private func refreshAfterResume() {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now()
         for index in jobs.indices {
-            if jobs[index].job.refreshOnResume {
-                jobs[index].job.action()
+            guard jobs[index].job.refreshOnResume || jobs[index].deadline <= now else {
+                continue
             }
-            jobs[index].nextFireUptime = now + interval(for: jobs[index].job)
+            jobs[index].job.action()
+            jobs[index].deadline = now + interval(for: jobs[index].job)
         }
         scheduleNextTimer()
     }
 
     private func fireDueJobs() {
         guard isStarted, !isSuspended else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now()
 
-        for index in jobs.indices where jobs[index].nextFireUptime <= now + 0.05 {
+        for index in jobs.indices where jobs[index].deadline <= now + 0.05 {
             jobs[index].job.action()
-            jobs[index].nextFireUptime = now + interval(for: jobs[index].job)
+            jobs[index].deadline = now + interval(for: jobs[index].job)
         }
         scheduleNextTimer()
     }
@@ -138,9 +145,9 @@ final class BackgroundRefreshScheduler {
         timer?.invalidate()
         timer = nil
         guard isStarted, !isSuspended,
-              let nextFire = jobs.map(\.nextFireUptime).min() else { return }
+              let nextFire = jobs.map(\.deadline).min() else { return }
 
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now()
         let delay = max(0.1, nextFire - now)
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in

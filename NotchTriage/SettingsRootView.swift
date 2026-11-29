@@ -724,6 +724,7 @@ struct SettingsRootView: View {
                         Text(model.localized(channel.title)).tag(channel)
                     }
                 }
+                .disabled(model.updateStatus.isBusy && model.updateStatus != .checking)
                 Text(model.localized(model.updateChannel.description))
                     .font(.caption)
                     .foregroundStyle(.secondary)

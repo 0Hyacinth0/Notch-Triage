@@ -67,10 +67,16 @@ enum ClaudeUsageBridge {
         let cache = supportDirectory.appendingPathComponent("claude-usage.json")
         guard let data = try? Data(contentsOf: state), let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         var config = try readSettings(from: settings)
-        // Restore only our own command; respect any subsequent user edits.
-        if let status = config["statusLine"] as? [String: Any], status["command"] as? String == saved["command"] as? String {
-            if let original = saved["original"], !(original is NSNull) { config["statusLine"] = original }
-            else { config.removeValue(forKey: "statusLine") }
+        // The bridge only owns the fields it wrote.
+        if let command = saved["command"] as? String,
+           var status = config["statusLine"] as? [String: Any],
+           status["command"] as? String == command {
+            let original = saved["original"] as? [String: Any]
+            status["command"] = original?["command"]
+            if status["type"] as? String == "command" {
+                status["type"] = original?["type"]
+            }
+            config["statusLine"] = status.isEmpty && original == nil ? nil : status
             try writeJSON(config, to: settings)
         }
         try? FileManager.default.removeItem(at: state)
