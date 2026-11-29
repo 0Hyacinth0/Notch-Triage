@@ -50,4 +50,33 @@ final class LyricsAppearanceTests: XCTestCase {
             LyricsDisplayMetrics.secondaryHeight(baseline, count: 3)
         )
     }
+
+    func testWordMotionRequiresTimingOrExplicitEstimation() {
+        let timed = LyricsDocument.demo.lines.first
+        let untimed = LyricLine(start: 0, end: 4, text: "Test")
+        var appearance = LyricsAppearance()
+        XCTAssertTrue(appearance.animatesWords(in: timed, reduceMotion: false))
+        XCTAssertFalse(appearance.animatesWords(in: untimed, reduceMotion: false))
+
+        appearance.estimatedAnimation = true
+        XCTAssertTrue(appearance.animatesWords(in: untimed, reduceMotion: false))
+        XCTAssertFalse(appearance.animatesWords(in: timed, reduceMotion: true))
+        XCTAssertFalse(appearance.animatesWords(in: untimed, reduceMotion: true))
+        XCTAssertFalse(appearance.animatesWords(in: nil, reduceMotion: false))
+    }
+
+    func testLongLineWidthRangeAccountsForEffectsAndScreenLimits() {
+        var appearance = LyricsAppearance()
+        appearance.fontSize = 96
+        appearance.dockScale = 1.2
+        appearance.sideEffect = .audio
+        let screenWidth: CGFloat = 1_200
+        let range = LyricsDisplayMetrics.contentWidthRange(appearance, screenWidth: screenWidth)
+
+        XCTAssertGreaterThan(range.lowerBound, 200)
+        XCTAssertLessThan(range.upperBound, 2_000)
+        let actualWidth = LyricsDisplayMetrics.width(contentWidth: range.upperBound, appearance: appearance)
+        XCTAssertLessThanOrEqual(actualWidth, screenWidth - 8)
+    }
+
 }

@@ -14,27 +14,150 @@ struct LyricsInterludeView: View {
             guard width >= 10 else { return }
             let position = reduceMotion ? 0.75 : progress * progress * (3 - 2 * progress)
             let fade = reduceMotion ? 0.85 : min(1, progress * 9, (1 - progress) * 12)
-            let opacity = appearance.sideOpacity * 0.65 * fade
-            let length = width * (0.68 - 0.4 * position)
-            let colors = Gradient(colors: [
-                appearance.endColor.color.opacity(0),
-                appearance.highlight.color.opacity(opacity * 0.45),
-                appearance.highlight.color.opacity(opacity)
-            ])
+            let opacity = appearance.sideOpacity * (0.64 + 0.32 * position) * fade
+            let length = width * (0.70 + 0.24 * position)
+            let height = min(13, width * 0.24, appearance.font.pointSize * 0.37) * (1.06 - 0.27 * position)
             for direction in [-1.0, 1.0] {
                 let edge = size.width / 2 + direction * (viewport / 2 + gap)
-                let inner = edge + direction * width * 0.28 * (1 - position)
-                let outer = inner + direction * length
-                let path = Path(roundedRect: CGRect(x: min(inner, outer), y: centerY - 0.9, width: length, height: 1.8), cornerRadius: 0.9)
-                context.fill(path, with: .linearGradient(
-                    colors,
-                    startPoint: CGPoint(x: outer, y: centerY),
-                    endPoint: CGPoint(x: inner, y: centerY)
-                ))
+                let tip = edge + direction * width * 0.27 * (1 - position)
+                LyricsCueArtwork(
+                    tip: CGPoint(x: tip, y: centerY), direction: direction,
+                    length: length, height: height, opacity: opacity, appearance: appearance
+                ).draw(in: context, phase: position)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Soft light and small particles share a stable seed per side. Their positions
+/// change continuously with the cue or audio level, without per-frame randomness.
+private struct LyricsCueArtwork {
+    let tip: CGPoint
+    let direction: CGFloat
+    let length: CGFloat
+    let height: CGFloat
+    let opacity: Double
+    let appearance: LyricsAppearance
+
+    private var primary: Color { appearance.highlight.color }
+    private var tail: Color { appearance.endColor.color }
+    private var seed: Double { direction < 0 ? 0.65 : 2.9 }
+
+    func draw(in context: GraphicsContext, phase: Double) {
+        let drift = sin(phase * 3.8 + seed)
+        switch appearance.resolvedCueStyle {
+        case .blade: drawFlame(in: context, phase: phase, drift: drift)
+        case .orbit: drawMist(in: context, phase: phase, drift: drift)
+        case .prism: drawSparks(in: context, phase: phase, drift: drift)
+        case .comet: drawEmbers(in: context, phase: phase, drift: drift)
+        }
+    }
+
+    private func drawFlame(in context: GraphicsContext, phase: Double, drift: Double) {
+        for index in (0..<11).reversed() {
+            let t = (Double(index) + scatter(index, channel: 0) * 0.48) / 10.9
+            let crest = sin(t * 4.8 + seed + phase * 1.6)
+            let x = 0.09 + t * 0.84
+            let y = crest * (0.23 + 0.40 * t) + drift * 0.12
+            let intensity = 0.75 * pow(1 - t, 0.63) + 0.10
+            let color = index % 3 == 2 ? tail : primary
+            stamp(in: context, at: (x, y), radius: (0.14 + t * 0.07, 0.14 + t * 0.30),
+                  tilt: 12 - 31 * crest, color: color, intensity: intensity, soft: true)
+            if index < 7 {
+                stamp(in: context, at: (x + 0.034, y - 0.045), radius: (0.105, 0.09 + 0.05 * t),
+                      tilt: 12 - 24 * crest, color: index < 2 ? .white : color,
+                      intensity: intensity * 0.77, soft: false)
+            }
+        }
+        stamp(in: context, at: (0.60, -0.32 + drift * 0.32), radius: (0.39, 0.58),
+              tilt: -12, color: tail, intensity: 0.39 * appearance.glow, soft: true)
+    }
+
+    private func drawMist(in context: GraphicsContext, phase: Double, drift: Double) {
+        for index in 0..<13 {
+            let spread = scatter(index, channel: 1)
+            let vertical = scatter(index, channel: 2) - 0.5
+            let turn = seed + Double(index) * 0.92 + phase * 1.9
+            let x = 0.19 + 0.66 * spread + 0.075 * cos(turn)
+            let y = vertical * (1.40 - phase * 0.33) + cos(turn) * 0.18 + drift * spread * 0.10
+            let opacity = (0.14 + scatter(index, channel: 3) * 0.32) * (0.72 + appearance.glow * 0.28)
+            stamp(in: context, at: (x, y),
+                  radius: (0.18 + 0.17 * scatter(index, channel: 0), 0.26 + spread * 0.36),
+                  tilt: sin(turn) * 29, color: index % 3 == 0 ? primary : tail,
+                  intensity: opacity, soft: true)
+        }
+        stamp(in: context, at: (0.35 - 0.05 * phase, 0.08 + drift * 0.16), radius: (0.23, 0.24),
+              tilt: 17 * drift, color: primary, intensity: 0.56, soft: true)
+    }
+
+    private func drawSparks(in context: GraphicsContext, phase: Double, drift: Double) {
+        stamp(in: context, at: (0.43, -0.08 + drift * 0.10), radius: (0.44, 0.56),
+              tilt: -17, color: tail, intensity: 0.30 * appearance.glow, soft: true)
+        for index in 0..<25 {
+            let scatterX = scatter(index, channel: 0)
+            let scatterY = scatter(index, channel: 1) - 0.5
+            let turn = seed + Double(index) * 1.9 + phase * 2.1
+            let size = pow(scatter(index, channel: 2), 2)
+            let x = 0.14 + scatterX * (0.83 - phase * 0.13) + cos(turn) * 0.025
+            let y = scatterY * (1.65 - phase * 0.37) + sin(turn) * 0.15
+            let color = index % 7 == 0 ? Color.white : (index % 3 == 0 ? tail : primary)
+            let intensity = (0.29 + size * 0.69) * (1 - 0.40 * scatterX)
+            stamp(in: context, at: (x, y), radius: (0.017 + size * 0.080, 0.072 + size * 0.135),
+                  tilt: 21 + sin(turn) * 35, color: color, intensity: intensity, soft: false)
+        }
+    }
+
+    private func drawEmbers(in context: GraphicsContext, phase: Double, drift: Double) {
+        stamp(in: context, at: (0.54, -0.21 - phase * 0.23), radius: (0.46, 0.78),
+              tilt: -19, color: tail, intensity: 0.20 + appearance.glow * 0.19, soft: true)
+        stamp(in: context, at: (0.28, 0.21 - phase * 0.20), radius: (0.25, 0.38),
+              tilt: 13, color: primary, intensity: 0.55 - phase * 0.17, soft: true)
+        for index in 0..<18 {
+            let age = scatter(index, channel: 1)
+            let grain = scatter(index, channel: 3)
+            let turn = seed + age * 4.2 + phase * 3.1
+            let x = 0.21 + age * 0.61 + (scatter(index, channel: 0) - 0.5) * 0.21 + cos(turn) * 0.041
+            let y = 0.48 - age * 1.12 + (scatter(index, channel: 2) - 0.5) * (0.49 + age * 0.21)
+                - phase * 0.26 + sin(turn) * 0.13 + drift * 0.08
+            let color: Color = index % 6 == 0 ? .white : (age < 0.44 ? primary : tail)
+            stamp(in: context, at: (x, y), radius: (0.028 + grain * 0.046, 0.059 + grain * 0.113),
+                  tilt: -35 + grain * 22, color: color, intensity: (0.47 + grain * 0.48) * (1 - age * 0.61), soft: false)
+        }
+    }
+
+    private func stamp(
+        in context: GraphicsContext,
+        at position: (x: Double, y: Double),
+        radius: (x: Double, y: Double),
+        tilt: Double,
+        color: Color,
+        intensity: Double,
+        soft: Bool
+    ) {
+        let span = direction < 0 ? length : length * 0.92
+        let offset = direction < 0 ? -0.09 : 0.13
+        var brush = context
+        brush.translateBy(x: tip.x + direction * span * position.x,
+                          y: tip.y + height * (position.y + offset))
+        brush.rotate(by: .degrees(tilt * direction))
+        brush.scaleBy(x: max(0.6, span * radius.x), y: max(0.5, height * radius.y))
+        let strength = max(0, min(1, opacity * intensity))
+        let gradient = Gradient(stops: [
+            .init(color: color.opacity(strength), location: 0),
+            .init(color: color.opacity(strength * (soft ? 0.27 : 0.74)), location: 0.39),
+            .init(color: color.opacity(strength * (soft ? 0.04 : 0.12)), location: 0.74),
+            .init(color: color.opacity(0), location: 1)
+        ])
+        brush.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
+            gradient, center: .zero, startRadius: 0, endRadius: 1
+        ))
+    }
+
+    private func scatter(_ index: Int, channel: Int) -> Double {
+        let value = sin(Double(index + 1) * 127.1 + Double(channel) * 311.7 + seed * 47.3) * 43_758.5453
+        return value - floor(value)
     }
 }
 
@@ -93,12 +216,14 @@ private struct LyricsOrnamentCanvas: View {
                     let gradient = GraphicsContext.Shading.linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: rect.minX, y: rect.midY), endPoint: CGPoint(x: rect.maxX, y: rect.midY))
                     switch appearance.ornament {
                     case .pulse:
-                        let length = width * (0.35 + energy * 0.65)
-                        let x = side == 0 ? edge - length : edge
-                        let path = Path(roundedRect: CGRect(x: x, y: centerY - 1, width: length, height: 2), cornerRadius: 1)
-                        var ink = context
-                        ink.opacity = min(0.8, 0.30 + energy * 0.65)
-                        ink.fill(path, with: gradient)
+                        let response = sqrt(energy)
+                        let length = width * (0.48 + response * 0.50)
+                        let height = min(13, width * 0.24, appearance.font.pointSize * 0.37) * (0.55 + response * 0.45)
+                        LyricsCueArtwork(
+                            tip: CGPoint(x: edge, y: centerY), direction: side == 0 ? -1 : 1,
+                            length: length, height: height,
+                            opacity: min(0.94, 0.22 + response * 0.75), appearance: appearance
+                        ).draw(in: context, phase: response)
                     case .spectrum:
                         let pitch = width / Double(levels.count)
                         for i in levels.indices {

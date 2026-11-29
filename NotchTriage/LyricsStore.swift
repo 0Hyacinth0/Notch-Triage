@@ -58,12 +58,25 @@ enum LyricsSideEffect: String, Codable, CaseIterable {
     }
 }
 
+enum LyricsCueStyle: String, Codable, CaseIterable {
+    case blade, orbit, prism, comet
+
+    var title: String {
+        switch self {
+        case .blade: "流焰"
+        case .orbit: "光雾"
+        case .prism: "飞屑"
+        case .comet: "余烬"
+        }
+    }
+}
+
 enum LyricsOrnamentStyle: String, Codable, CaseIterable {
     case pulse, spectrum, waveform, ripple
 
     var title: String {
         switch self {
-        case .pulse: "音乐短线"
+        case .pulse: "跟随音量的造型"
         case .spectrum: "柔光频谱"
         case .waveform: "流动波形"
         case .ripple: "水波纹"
@@ -145,25 +158,21 @@ struct LyricsAppearance: Codable, Equatable {
     var glowSpread: Double? = 0.55
     var breathing: Bool? = true
     var sideEffect: LyricsSideEffect?
+    var cueStyle: LyricsCueStyle?
     // Preserve the old enable and audio opt-in when loading saved appearances.
     var ornaments: Bool?
     var ornamentStyle: LyricsOrnamentStyle?
-    var ornamentGap: Double? = 18
-    var ornamentWidth: Double? = 64
-    var ornamentHeight: Double? = 36
     var spectrumEnabled: Bool? = false
     var resolvedSideEffect: LyricsSideEffect {
         if let sideEffect { return sideEffect }
         guard ornaments == true else { return .off }
         return capturesSpectrum ? .audio : .interlude
     }
+    var resolvedCueStyle: LyricsCueStyle { cueStyle ?? .blade }
     var ornament: LyricsOrnamentStyle { ornamentStyle ?? .pulse }
-    var sideEffectWidth: Double { resolvedSideEffect == .interlude ? 44 : sideWidth }
-    var sideEffectGap: Double { resolvedSideEffect == .interlude ? 12 : sideGap }
-    var sideEffectHeight: Double { resolvedSideEffect == .audio && ornament != .pulse ? sideHeight : 0 }
-    var sideGap: Double { max(0, min(160, ornamentGap ?? 18)) }
-    var sideWidth: Double { max(24, min(180, ornamentWidth ?? 64)) }
-    var sideHeight: Double { max(8, min(120, ornamentHeight ?? 36)) }
+    var sideEffectWidth: Double { resolvedSideEffect == .interlude ? 54 : 64 }
+    var sideEffectGap: Double { resolvedSideEffect == .interlude ? 12 : 18 }
+    var sideEffectHeight: Double { resolvedSideEffect == .audio && ornament != .pulse ? 36 : 0 }
     var capturesSpectrum: Bool { spectrumEnabled ?? false }
     var ornamentSpace: Double { hasOrnaments ? (sideEffectWidth + sideEffectGap) * 2 : 0 }
     var chineseVariant: LyricsChineseVariant? = .simplified
@@ -172,8 +181,14 @@ struct LyricsAppearance: Codable, Equatable {
     var showRomanization: Bool? = false
     var variant: LyricsChineseVariant { chineseVariant ?? .simplified }
     var usesEstimatedTiming: Bool { estimatedAnimation ?? false }
+
+    func animatesWords(in line: LyricLine?, reduceMotion: Bool) -> Bool {
+        guard let line, !reduceMotion else { return false }
+        return line.hasWordTiming || usesEstimatedTiming
+    }
     var showsTranslation: Bool { showTranslation ?? false }
     var showsRomanization: Bool { showRomanization ?? false }
+    var showsSupportingLines: Bool { showNext || showsTranslation || showsRomanization }
     var spread: Double { max(0, min(1, glowSpread ?? 0.45)) }
     var style: LyricsVisualStyle { visualStyle ?? .classic }
     var hasBreathing: Bool { breathing ?? false }

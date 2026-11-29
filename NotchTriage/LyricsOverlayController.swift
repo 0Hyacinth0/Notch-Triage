@@ -52,6 +52,9 @@ import SwiftUI
         model.$hidesNotchPanel.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &subscriptions)
         model.$panelState.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .sink { [weak self] _ in self?.scheduleRefresh() }
+            .store(in: &subscriptions)
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.publisher(for: event).sink { [weak self] _ in self?.asleep = true; self?.refresh() }.store(in: &subscriptions)
         }
@@ -77,7 +80,7 @@ import SwiftUI
             panel.contentView = nil
             return
         }
-        store.setSpectrumVisible(!store.previewing)
+        store.setSpectrumVisible(!store.previewing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let width = min(LyricsDisplayMetrics.width(contentWidth: store.appearance.width, appearance: store.appearance), screen.frame.width - 8)
         let document = store.previewing ? LyricsDocument.demo : store.document ?? .demo
         // Single-line metrics no longer require shaping every lyric in the song

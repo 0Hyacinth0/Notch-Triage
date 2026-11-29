@@ -156,6 +156,13 @@ enum LyricsDisplayMetrics {
         let minimum = appearance.font.pointSize + dockRoom + 24 + appearance.ornamentSpace
         return max(contentWidth, minimum) + 2 * effectInset(appearance)
     }
+    static func contentWidthRange(_ appearance: LyricsAppearance, screenWidth: CGFloat) -> ClosedRange<Double> {
+        let margins = 2 * effectInset(appearance)
+        let lower = min(2_000, max(200, width(contentWidth: 0, appearance: appearance) - margins))
+        let upper = min(2_000, max(lower, screenWidth - margins - 8))
+        return ceil(lower)...max(ceil(lower), floor(upper))
+    }
+
     static func maximumHeight(_ appearance: LyricsAppearance) -> CGFloat {
         let ink = max(appearance.font.ascender - appearance.font.descender, appearance.font.pointSize * 1.2)
         return topInset(appearance) + max(ink, appearance.sideEffectHeight)
@@ -195,6 +202,7 @@ struct LyricsDisplayView: View {
                 let shape = shapeMemo.shape(line, appearance: appearance, width: geometry.size.width)
                 let focus = readingFocus(line: line, shape: shape, time: time)
                 let motion = appearance.motion
+                let animatesWords = appearance.animatesWords(in: line, reduceMotion: reduceMotion)
                 let elasticWidth = (motion == .dock ? 0.05 : 0.18) * appearance.elasticity
                 let elasticHeight = (motion == .dock ? 0.12 : 0.23) * appearance.elasticity
                 let viewport = max(appearance.font.pointSize, geometry.size.width - 2 * LyricsDisplayMetrics.effectInset(appearance) - 24 - appearance.ornamentSpace - (motion == .dock ? appearance.fontSize * appearance.dockAmount * 3 : 0))
@@ -204,13 +212,13 @@ struct LyricsDisplayView: View {
                     return time <= previous.end ? 1 : max(0, 1 - (time - previous.end) / 0.18)
                 } ?? 0
                 let envelopes = shape.glyphs.indices.map { i -> Double in
-                    guard !reduceMotion else { return 0 }
+                    guard animatesWords else { return 0 }
                     let distance = abs(Double(i) - focus)
                     let reach = motion == .dock ? 2.4 : 0.85
                     return distance < reach ? pow(cos(distance / reach * .pi / 2), 2) * motionActivation : 0
                 }
                 let elasticEnvelopes = shape.glyphs.indices.map { i -> Double in
-                    guard appearance.style == .elastic, !reduceMotion else { return 0 }
+                    guard appearance.style == .elastic, animatesWords else { return 0 }
                     let distance = abs(Double(i) - focus)
                     let reach = 1.2
                     return distance < reach ? pow(cos(distance / reach * .pi / 2), 2) * motionActivation : 0
@@ -231,9 +239,12 @@ struct LyricsDisplayView: View {
                         var resting = Path()
                         var fallbacks: [(String, CGPoint, Double)] = []
                         var preceding: [Int: CGFloat] = [:]
+                        let hasWordTiming = line.hasWordTiming
                         for (i, glyph) in shape.glyphs.enumerated() {
                             let envelope = envelopes[i]
-                            let word = glyph.word.flatMap { line.words.indices.contains($0) ? line.words[$0] : nil }
+                            let word = hasWordTiming ? glyph.word.flatMap {
+                                line.words.indices.contains($0) ? line.words[$0] : nil
+                            } : nil
                             let sung = word.map { min(1, max(0, (time - $0.start) / max(0.01, $0.end - $0.start))) } ?? (appearance.usesEstimatedTiming ? min(1, max(0, progress * Double(shape.glyphs.count) - Double(i))) : 1)
                             let glyphSung: Double
                             if let wordIndex = glyph.word, let word, let range = shape.wordGlyphRanges[wordIndex] {
@@ -344,7 +355,7 @@ struct LyricsDisplayView: View {
                         for paint in paints where paint.opacity > 0 {
                             var lit = context; lit.opacity = paint.opacity
                             if let boundary = paint.boundary { lit.clip(to: Path(CGRect(x: 0, y: 0, width: boundary, height: size.height))) }
-                            if appearance.style == .flowing {
+                            if appearance.style == .flowing, animatesWords {
                                 let band = paint.shineWidth
                                 let gradient = Gradient(colors: [paint.tint, paint.tint, paint.core, .white, paint.core, paint.tint, paint.tint])
                                 lit.fill(paint.path, with: .linearGradient(gradient,

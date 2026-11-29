@@ -37,4 +37,18 @@ final class LyricsInterludeTests: XCTestCase {
         XCTAssertEqual(reloaded.resolvedSideEffect, .off)
         XCTAssertTrue(reloaded.capturesSpectrum)
     }
+    func testCueStyleDefaultsToBladeAndPersistsAcrossModes() throws {
+        var appearance = LyricsAppearance()
+        XCTAssertEqual(appearance.resolvedCueStyle, .blade)
+
+        appearance.sideEffect = .interlude
+        appearance.cueStyle = .orbit
+        let data = try JSONEncoder().encode(appearance)
+        var restored = try JSONDecoder().decode(LyricsAppearance.self, from: data)
+        XCTAssertEqual(restored.resolvedCueStyle, .orbit)
+        restored.sideEffect = .audio
+        XCTAssertEqual(restored.ornament, .pulse)
+        XCTAssertEqual(restored.resolvedCueStyle, .orbit)
+    }
+
 }
