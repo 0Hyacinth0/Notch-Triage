@@ -804,3 +804,7 @@
 "这里使用示例信号。桌面音乐律动通过真实频谱驱动。" = "This preview uses a sample signal. The desktop visualizer uses live audio.";
 "音频权限与连接" = "Audio Permission & Connection";
 "频谱仅分析系统输出音频。音频不保存、不上传，也不使用麦克风。" = "The visualizer analyzes system output audio without recording, uploading, or using the microphone.";
+
+"汽水音乐接口返回空响应" = "Soda Music returned an empty response.";
+"汽水音乐接口响应异常" = "Soda Music returned an invalid response.";
+"汽水音乐接口返回 HTTP 错误" = "Soda Music returned an HTTP error.";

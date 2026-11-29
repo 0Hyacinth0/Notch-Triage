@@ -583,7 +583,8 @@ struct LyricsProvider {
                             case .accountUnavailable: return "无法确认 Apple Music 账户地区"
                             }
                         }
-                        return (provider, nil, true, false, detail)
+                        let sodaDetail = (error as? SodaLyrics.LookupError)?.statusMessage
+                        return (provider, nil, true, false, detail ?? sodaDetail)
                     }
                 }
             }
