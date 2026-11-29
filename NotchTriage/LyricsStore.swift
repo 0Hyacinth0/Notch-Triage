@@ -50,10 +50,63 @@ enum LyricsOrnamentStyle: String, Codable, CaseIterable {
     case spectrum, waveform, ripple
     var title: String { switch self { case .spectrum: return "柔光频谱"; case .waveform: return "流动波形"; case .ripple: return "水波纹" } }
 }
+enum LyricsFontWeight: String, Codable, CaseIterable {
+    case automatic, regular, medium, semibold, bold, heavy
+
+    var title: String {
+        switch self {
+        case .automatic: "默认"
+        case .regular: "常规"
+        case .medium: "中等"
+        case .semibold: "半粗"
+        case .bold: "粗体"
+        case .heavy: "特粗"
+        }
+    }
+
+    func systemWeight(default fallback: NSFont.Weight) -> NSFont.Weight {
+        switch self {
+        case .automatic: fallback
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        case .heavy: .heavy
+        }
+    }
+}
+
+enum LyricsLineTransition: String, Codable, CaseIterable {
+    case fade, rise, instant
+
+    var title: String {
+        switch self {
+        case .fade: "淡入淡出"
+        case .rise: "轻轻上移"
+        case .instant: "立即切换"
+        }
+    }
+}
+
 struct LyricsAppearance: Codable, Equatable {
     var enabled = false
     var fontFamily = "System"
     var fontSize: Double = 28
+    var fontWeight: LyricsFontWeight?
+    var tracking: Double?
+    var secondaryScale: Double?
+    var secondaryOpacity: Double?
+    var secondaryColor: RingColor?
+    var outlineWidth: Double?
+    var outlineColor: RingColor?
+    var shadowStrength: Double?
+    var backdropOpacity: Double?
+    var backdropColor: RingColor?
+    var lineTransition: LyricsLineTransition?
+    var elasticStrength: Double?
+    var shineWidth: Double?
+    var ornamentOpacity: Double?
+    var ornamentSensitivity: Double?
     var highlight = LyricsLightPreset.aurora.colors.0
     var resting = RingColor(red: 0.87, green: 0.9, blue: 0.96, opacity: 0.65)
     var glow: Double = 0.55
@@ -106,9 +159,38 @@ struct LyricsAppearance: Codable, Equatable {
         breathing = preset != .clean
     }
     var dockAmount: Double { max(0.1, min(1.2, dockScale ?? 0.55)) }
-    var font: NSFont {
-        let size = max(8, min(120, fontSize))
-        return fontFamily == "System" ? NSFont.systemFont(ofSize: size, weight: .semibold) : NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: fontFamily]), size: size) ?? NSFont.systemFont(ofSize: size, weight: .semibold)
+    var weight: LyricsFontWeight { fontWeight ?? .automatic }
+    var letterSpacing: Double { bounded(tracking, default: 0, in: 0...12) }
+    var supportingScale: Double { bounded(secondaryScale, default: 1, in: 0.65...1.6) }
+    var supportingOpacity: Double { bounded(secondaryOpacity, default: 1, in: 0.2...1) }
+    var supportingColor: RingColor { secondaryColor ?? resting }
+    var outline: Double { bounded(outlineWidth, default: 0, in: 0...5) }
+    var outlineTint: RingColor { outlineColor ?? RingColor(red: 0, green: 0, blue: 0) }
+    var shadow: Double { bounded(shadowStrength, default: 0.75, in: 0...1) }
+    var backdrop: Double { bounded(backdropOpacity, default: 0, in: 0...0.85) }
+    var backdropTint: RingColor { backdropColor ?? RingColor(red: 0, green: 0, blue: 0) }
+    var transition: LyricsLineTransition { lineTransition ?? .fade }
+    var elasticity: Double { bounded(elasticStrength, default: 1, in: 0...1.5) }
+    var shineAmount: Double { bounded(shineWidth, default: 1, in: 0.3...2) }
+    var sideOpacity: Double { bounded(ornamentOpacity, default: 1, in: 0.1...1) }
+    var sideSensitivity: Double { bounded(ornamentSensitivity, default: 1, in: 0.3...2) }
+
+    private func bounded(_ value: Double?, default fallback: Double, in range: ClosedRange<Double>) -> Double {
+        guard let value, value.isFinite else { return fallback }
+        return min(range.upperBound, max(range.lowerBound, value))
+    }
+
+    var font: NSFont { font(at: max(8, min(120, fontSize)), defaultWeight: .semibold) }
+
+    func font(at size: CGFloat, defaultWeight: NSFont.Weight) -> NSFont {
+        let systemWeight = weight.systemWeight(default: defaultWeight)
+        guard fontFamily != "System" else { return .systemFont(ofSize: size, weight: systemWeight) }
+        var attributes: [NSFontDescriptor.AttributeName: Any] = [.family: fontFamily]
+        if weight != .automatic {
+            attributes[.traits] = [NSFontDescriptor.TraitKey.weight: systemWeight.rawValue]
+        }
+        return NSFont(descriptor: NSFontDescriptor(fontAttributes: attributes), size: size)
+            ?? .systemFont(ofSize: size, weight: systemWeight)
     }
 }
 

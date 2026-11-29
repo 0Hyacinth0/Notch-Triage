@@ -41,13 +41,15 @@ struct LyricsDocument: Codable, Equatable, Sendable {
 
     static let demo: LyricsDocument = {
         let phrases = ["让音乐轻轻流过夜色", "每一个字 都有自己的光", "Follow the rhythm of the night"]
+        let translations = ["Let the music drift through the night", "Every word has a light of its own", "跟随夜晚的节奏"]
+        let romanizations = ["Ràng yīnyuè qīngqīng liúguò yèsè", "Měi yí ge zì dōu yǒu zìjǐ de guāng"]
         return LyricsDocument(lines: phrases.enumerated().map { index, text in
             let start = Double(index) * 5
             let units = text.contains("Follow") ? text.split(separator: " ").map { String($0) + " " } : text.map(String.init)
             let step = 4.4 / Double(units.count)
             return LyricLine(start: start, end: start + 5, text: units.joined(), words: units.enumerated().map {
                 LyricWord(text: $0.element, start: start + Double($0.offset) * step, end: start + Double($0.offset + 1) * step)
-            })
+            }, translation: translations[index], romanization: romanizations.indices.contains(index) ? romanizations[index] : nil)
         }, source: "示意动画")
     }()
 }

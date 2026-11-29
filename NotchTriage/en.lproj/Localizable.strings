@@ -733,3 +733,40 @@
 "连接设置与诊断" = "Connection Settings and Diagnostics";
 
 "无法删除钥匙串中的凭证，连接已保留，请重试" = "Could not remove the credential from Keychain. The connection was kept. Please try again.";
+
+/* Lyrics Appearance */
+"外观与特效" = "Appearance & Effects";
+"字体与位置" = "Type & Position";
+"配色与质感" = "Color & Finish";
+"逐字动画" = "Karaoke Motion";
+"切换至深色预览" = "Use Dark Preview";
+"切换至浅色预览" = "Use Light Preview";
+"字重" = "Font Weight";
+"默认" = "Default";
+"常规" = "Regular";
+"中等" = "Medium";
+"半粗" = "Semibold";
+"粗体" = "Bold";
+"特粗" = "Heavy";
+"字间距" = "Letter Spacing";
+"下一句、译文与罗马音" = "Next Line, Translation & Romanization";
+"辅助行字号" = "Secondary Text Size";
+"辅助行不透明度" = "Secondary Text Opacity";
+"辅助行颜色" = "Secondary Text Color";
+"辅助行跟随待唱颜色" = "Match Unsung Text Color";
+"配色预设应用于主行文字与柔光。" = "Color presets affect the main lyric and its glow.";
+"描边、阴影与底板" = "Outline, Shadow & Backdrop";
+"描边粗细" = "Outline Width";
+"描边颜色" = "Outline Color";
+"文字阴影" = "Text Shadow";
+"主行底板不透明度" = "Main Lyric Backdrop Opacity";
+"主行底板颜色" = "Main Lyric Backdrop Color";
+"弹性强度" = "Elasticity";
+"亮芯宽度" = "Shine Width";
+"换行过渡" = "Line Transition";
+"淡入淡出" = "Fade";
+"轻轻上移" = "Rise";
+"立即切换" = "Instant";
+"装饰不透明度" = "Visualizer Opacity";
+"频谱灵敏度" = "Visualizer Sensitivity";
+"真实频谱与音频权限" = "Live Spectrum & Audio Permissions";

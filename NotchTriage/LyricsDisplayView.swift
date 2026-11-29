@@ -21,7 +21,9 @@ private struct LyricShape {
     var height: CGFloat = 0
     init(line: LyricLine, appearance: LyricsAppearance, width: CGFloat) {
         let font = appearance.font
-        let attributed = NSAttributedString(string: line.text, attributes: [.font: font])
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if appearance.letterSpacing != 0 { attributes[.kern] = appearance.letterSpacing }
+        let attributed = NSAttributedString(string: line.text, attributes: attributes)
         let typesetter = CTTypesetterCreateWithAttributedString(attributed)
         var boundaries: [(Range<Int>, Int)] = []
         var offset = 0
@@ -83,7 +85,7 @@ private struct LyricShape {
     private static var entries: [String: LyricShape] = [:]
     static func shape(for line: LyricLine?, appearance: LyricsAppearance, width: CGFloat) -> LyricShape {
         let line = line ?? LyricLine(start: 0, end: 1, text: "")
-        let key = "\(appearance.fontFamily)|\(appearance.fontSize)|\(appearance.motion.rawValue)|\(appearance.dockAmount)|\(line.text)|\(line.words.map(\.text).joined(separator: "\u{1}"))"
+        let key = "\(appearance.fontFamily)|\(appearance.fontSize)|\(appearance.weight.rawValue)|\(appearance.letterSpacing)|\(appearance.motion.rawValue)|\(appearance.dockAmount)|\(line.text)|\(line.words.map(\.text).joined(separator: "\u{1}"))"
         if let cached = entries[key] { return cached }
         let shape = LyricShape(line: line, appearance: appearance, width: width)
         if entries.count >= 360 { entries.removeAll(keepingCapacity: true) }
@@ -131,7 +133,7 @@ private struct LyricPaint {
 enum LyricsDisplayMetrics {
     static func secondaryHeight(_ appearance: LyricsAppearance, count: Int) -> CGFloat {
         guard count > 0 else { return 0 }
-        let textHeight = max(12, appearance.fontSize * 0.56) * 1.25
+        let textHeight = max(12, appearance.fontSize * 0.56) * appearance.supportingScale * 1.25
         // Secondary rows sit inside the canvas's transparent glow tail.
         return max(0, 4 - effectInset(appearance) + CGFloat(count) * textHeight + CGFloat(count - 1) * 2)
     }
@@ -146,7 +148,8 @@ enum LyricsDisplayMetrics {
     // Gaussian blur needs roughly three radii before its tail is invisible.
     // Reserve that space inside the canvas and transparent window on all sides.
     static func effectInset(_ appearance: LyricsAppearance) -> CGFloat {
-        max(12, appearance.outerGlowRadius * 3) + 4
+        let backdropInset: CGFloat = appearance.backdrop > 0 ? 18 : 0
+        return max(12, appearance.outerGlowRadius * 3, backdropInset, appearance.outline * 2) + 4
     }
     static func width(contentWidth: CGFloat, appearance: LyricsAppearance) -> CGFloat {
         let dockRoom = appearance.motion == .dock ? appearance.font.pointSize * appearance.dockAmount * 3 : 0
@@ -193,8 +196,8 @@ struct LyricsDisplayView: View {
                 let shape = shapeMemo.shape(line, appearance: appearance, width: geometry.size.width)
                 let focus = readingFocus(line: line, shape: shape, time: time)
                 let motion = appearance.motion
-                let elasticWidth = motion == .dock ? 0.05 : 0.18
-                let elasticHeight = motion == .dock ? 0.12 : 0.23
+                let elasticWidth = (motion == .dock ? 0.05 : 0.18) * appearance.elasticity
+                let elasticHeight = (motion == .dock ? 0.12 : 0.23) * appearance.elasticity
                 let viewport = max(appearance.font.pointSize, geometry.size.width - 2 * LyricsDisplayMetrics.effectInset(appearance) - 24 - appearance.ornamentSpace - (motion == .dock ? appearance.fontSize * appearance.dockAmount * 3 : 0))
                 let overflow = (shape.rowWidths.max() ?? 0) > viewport
                 let motionActivation = line.map { line -> Double in
@@ -249,11 +252,11 @@ struct LyricsDisplayView: View {
                             } else {
                                 glyphSung = appearance.usesEstimatedTiming ? min(1, max(0, progress * Double(shape.glyphs.count) - Double(i))) : 1
                             }
-                            let elastic = elasticEnvelopes[i]
+                            let elastic = elasticEnvelopes[i] * appearance.elasticity
                             let dock = motion == .dock ? appearance.dockAmount * envelope : 0
-                            let magnification = 1 + dock + elasticWidth * elastic
+                            let magnification = 1 + dock + elasticWidth * elasticEnvelopes[i]
                             let phase = (focus - Double(i)) * 3.2
-                            let verticalScale = 1 + dock + elasticHeight * elastic * (0.88 + 0.12 * cos(phase))
+                            let verticalScale = 1 + dock + elasticHeight * elasticEnvelopes[i] * (0.88 + 0.12 * cos(phase))
                             let shear = 0.065 * elastic * sin(phase)
                             let lift = (motion == .wave ? appearance.lift * envelope : 0) + appearance.fontSize * 0.045 * elastic
                             let origin = overflow ? (size.width - viewport) / 2 - scroll : (size.width - shape.rowWidths[glyph.row] - (extras[glyph.row] ?? 0)) / 2
@@ -296,10 +299,31 @@ struct LyricsDisplayView: View {
                             paints.append(LyricPaint(path: path, tint: tint.color, core: core.color, opacity: activation,
                                 outer: min(1, activation * strength * (0.9 + envelope * 0.3) * breath),
                                 inner: min(1, activation * strength * (0.85 + envelope * 0.25) * breath), boundary: boundaryX,
-                                shineX: shineX, shineWidth: max(appearance.fontSize * 0.42, glyph.width * 0.7)))
+                                shineX: shineX, shineWidth: max(appearance.fontSize * 0.42, glyph.width * 0.7) * appearance.shineAmount))
+                        }
+                        if appearance.backdrop > 0 {
+                            let rowWidth = min(viewport, (shape.rowWidths.first ?? 0) + (extras[0] ?? 0))
+                            let padding: CGFloat = 8
+                            let lift = motion == .wave ? appearance.lift : 0
+                            let backdropRect = CGRect(
+                                x: (size.width - rowWidth) / 2 - padding,
+                                y: LyricsDisplayMetrics.topInset(appearance) - lift - padding,
+                                width: rowWidth + 2 * padding,
+                                height: shape.height + lift + (motion == .dock ? appearance.fontSize * appearance.dockAmount : 0) + 2 * padding
+                            )
+                            context.fill(
+                                Path(roundedRect: backdropRect, cornerRadius: 10),
+                                with: .color(appearance.backdropTint.color.opacity(appearance.backdrop))
+                            )
                         }
                         var base = context
-                        base.addFilter(.shadow(color: .black.opacity(0.75), radius: 3, x: 0, y: 1))
+                        if appearance.shadow > 0 {
+                            base.addFilter(.shadow(color: .black.opacity(appearance.shadow), radius: 3, x: 0, y: 1))
+                        }
+                        if appearance.outline > 0 {
+                            base.stroke(resting, with: .color(appearance.outlineTint.color),
+                                style: StrokeStyle(lineWidth: 2 * appearance.outline, lineJoin: .round))
+                        }
                         base.fill(resting, with: .color(appearance.resting.color))
                         for (text, point, size) in fallbacks { context.draw(Text(text).font(.system(size: size)), at: point) }
                         // Exactly two blur composites for the visible line, independent
@@ -356,42 +380,54 @@ struct LyricsDisplayView: View {
                         }
                     }
                     .id(line?.start)
-                    .transition(.opacity)
+                    .transition(lineTransition)
                     if appearance.showNext || (appearance.showsTranslation && line?.translation != nil)
                         || (appearance.showsRomanization && line?.romanization != nil) {
                         VStack(spacing: 2) {
                             if appearance.showsTranslation, let translation = line?.translation {
-                                Text(translation)
-                                    .font(appearance.fontFamily == "System" ? .system(size: max(12, appearance.fontSize * 0.56), weight: .medium) : .custom(appearance.fontFamily, size: max(12, appearance.fontSize * 0.56)))
-                                    .foregroundStyle(appearance.resting.color)
-                                    .lineLimit(1).minimumScaleFactor(0.5)
-                                    .shadow(color: .black.opacity(0.8), radius: 3)
-                                    .padding(.horizontal, 18)
+                                supportingLine(translation, scale: 0.56, opacity: 1)
                             }
                             if appearance.showsRomanization, let romanization = line?.romanization {
-                                Text(romanization)
-                                    .font(appearance.fontFamily == "System" ? .system(size: max(12, appearance.fontSize * 0.48), weight: .medium) : .custom(appearance.fontFamily, size: max(12, appearance.fontSize * 0.48)))
-                                    .foregroundStyle(appearance.resting.color.opacity(0.8))
-                                    .lineLimit(1).minimumScaleFactor(0.5)
-                                    .padding(.horizontal, 18)
+                                supportingLine(romanization, scale: 0.48, opacity: 0.8, shadow: false)
                             }
                             if appearance.showNext {
-                                Text(index.flatMap { $0 + 1 < display.lines.count ? display.lines[$0 + 1].text : nil } ?? " ")
-                                    .font(appearance.fontFamily == "System" ? .system(size: max(12, appearance.fontSize * 0.56), weight: .medium) : .custom(appearance.fontFamily, size: max(12, appearance.fontSize * 0.56)))
-                                    .foregroundStyle(appearance.resting.color.opacity(0.75))
-                                    .lineLimit(1).minimumScaleFactor(0.5)
-                                    .shadow(color: .black.opacity(0.8), radius: 3)
-                                    .padding(.horizontal, 18)
+                                let next = index.flatMap { $0 + 1 < display.lines.count ? display.lines[$0 + 1].text : nil }
+                                supportingLine(next ?? " ", scale: 0.56, opacity: 0.75)
                             }
                         }
                         .padding(.top, -LyricsDisplayMetrics.effectInset(appearance) + 4)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: index)
+                .animation(reduceMotion || appearance.transition == .instant ? nil : .easeInOut(duration: 0.2), value: index)
             }
         }
         .accessibilityLabel(display.lines.map(\.text).joined(separator: "，"))
     }
+    private var lineTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        switch appearance.transition {
+        case .fade: return .opacity
+        case .rise:
+            return .asymmetric(
+                insertion: .offset(y: 6).combined(with: .opacity),
+                removal: .offset(y: -6).combined(with: .opacity)
+            )
+        case .instant: return .identity
+        }
+    }
+
+    private func supportingLine(_ text: String, scale: Double, opacity: Double, shadow: Bool = true) -> some View {
+        let size = max(12, appearance.fontSize * scale) * appearance.supportingScale
+        let font = appearance.font(at: size, defaultWeight: .medium)
+        let shadowOpacity = shadow ? (appearance.shadowStrength == nil ? 0.8 : appearance.shadow) : 0
+        return Text(text)
+            .font(Font(font))
+            .foregroundStyle(appearance.supportingColor.color.opacity(opacity * appearance.supportingOpacity))
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .shadow(color: .black.opacity(shadowOpacity), radius: 3)
+            .padding(.horizontal, 18)
+    }
+
     private func mixed(_ a: RingColor, _ b: RingColor, _ t: Double) -> RingColor {
         RingColor(red: a.red + (b.red - a.red) * t, green: a.green + (b.green - a.green) * t, blue: a.blue + (b.blue - a.blue) * t, opacity: a.opacity + (b.opacity - a.opacity) * t)
     }

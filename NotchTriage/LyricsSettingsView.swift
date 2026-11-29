@@ -5,13 +5,22 @@ struct LyricsSettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: LyricsStore
     @ObservedObject private var appleMusicAccount = AppleMusicAccount.shared
+    private enum AppearanceTab: String, CaseIterable {
+        case typography = "字体与位置"
+        case color = "配色与质感"
+        case motion = "逐字动画"
+        case ornaments = "两侧律动"
+    }
+
+    @State private var appearanceTab: AppearanceTab = .typography
     @State private var previewWidth: CGFloat = 500
     @State private var previewPaused = false
+    @State private var lightPreview = false
     @State private var selectedPlayers = PlaybackPlayerPreference.selectedPlayers
     init(model: AppModel) { self.model = model; store = model.lyrics }
     var body: some View {
         SettingsPage(title: "歌词显示", subtitle: "让歌词在刘海下方随音乐流动。", symbol: "text.quote") {
-            SettingsGroup(title: "实时预览") {
+            SettingsGroup(title: "外观与特效") {
                 Toggle("启用歌词显示", isOn: $store.appearance.enabled)
                 HStack(spacing: 8) {
                     Image(systemName: store.document == nil ? "music.note" : "checkmark.circle.fill")
@@ -37,100 +46,37 @@ struct LyricsSettingsView: View {
                 .lineLimit(1)
                 preview
                 HStack {
-                    Text("调整外观时，示意会立即更新").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                    Button { lightPreview.toggle() } label: {
+                        Image(systemName: lightPreview ? "moon" : "sun.max")
+                    }.buttonStyle(.borderless)
+                    .help(model.localized(lightPreview ? "切换至深色预览" : "切换至浅色预览"))
+                    .accessibilityLabel(model.localized(lightPreview ? "切换至深色预览" : "切换至浅色预览"))
                     Button { previewPaused.toggle() } label: {
                         Image(systemName: previewPaused ? "play.fill" : "pause.fill")
                     }.buttonStyle(.borderless)
                     .help(model.localized(previewPaused ? "继续示意" : "暂停示意"))
                     .accessibilityLabel(model.localized(previewPaused ? "继续示意" : "暂停示意"))
+                    Spacer()
                     Button(store.previewing ? "结束刘海预览" : "在刘海下方预览 30 秒") { store.togglePreview() }
                 }
-            }
-            SettingsGroup(title: "逐字视觉") {
-                Picker("歌词视觉效果", selection: Binding(get: { store.appearance.style }, set: { store.appearance.visualStyle = $0 })) {
-                    ForEach(LyricsVisualStyle.allCases, id: \.self) { style in
-                        Text(LocalizedStringKey(style.title)).tag(style)
-                    }
-                }.pickerStyle(.segmented)
-                Text(LocalizedStringKey(store.appearance.style.detail))
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("高亮形式", selection: $store.appearance.motion) {
-                    ForEach(LyricsAnimation.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
-                }.pickerStyle(.segmented)
-                Text(LocalizedStringKey(motionDescription)).font(.caption).foregroundStyle(.secondary)
-                if store.appearance.motion == .wave { slider("波浪高度", value: $store.appearance.lift, range: 0...40, suffix: "pt") }
-                if store.appearance.motion == .dock {
-                    slider("放大幅度", value: Binding(get: { store.appearance.dockAmount }, set: { store.appearance.dockScale = $0 }), range: 0.1...1.2, suffix: "")
-                }
-                DisclosureGroup("逐字时间轴") {
-                    Toggle("无逐字数据时估算动画", isOn: Binding(get: { store.appearance.usesEstimatedTiming }, set: { store.appearance.estimatedAnimation = $0 }))
-                    Text("估算会将整句时间分配给文字，不能保证与演唱同步。默认只对真实逐字数据播放逐字动画。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            SettingsGroup(title: "排版与位置") {
-                Picker("字体", selection: $store.appearance.fontFamily) {
-                    Text("系统字体").tag("System")
-                    ForEach(NSFontManager.shared.availableFontFamilies.sorted(), id: \.self) { Text($0).tag($0) }
-                }
-                slider("字号", value: $store.appearance.fontSize, range: 8...120, suffix: "pt")
-                Picker("中文显示", selection: Binding(get: { store.appearance.variant }, set: { store.appearance.chineseVariant = $0 })) {
-                    ForEach(LyricsChineseVariant.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
-                }
-                Toggle("显示下一句", isOn: $store.appearance.showNext)
-                Toggle("显示歌词译文", isOn: Binding(get: { store.appearance.showsTranslation }, set: { store.appearance.showTranslation = $0 }))
-                Toggle("显示罗马音", isOn: Binding(get: { store.appearance.showsRomanization }, set: { store.appearance.showRomanization = $0 }))
-                slider("显示宽度", value: $store.appearance.width, range: 200...2000, suffix: "pt")
-                slider("距刘海间隔", value: $store.appearance.gap, range: -30...160, suffix: "pt")
-                Text("长句保持单行并横向滚动；展开刘海面板时暂时隐藏歌词。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            SettingsGroup(title: "配色与光晕") {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(LyricsLightPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
-                        presetCard(preset)
+                Divider()
+                Picker("外观与特效", selection: $appearanceTab) {
+                    ForEach(AppearanceTab.allCases, id: \.self) { tab in
+                        Text(LocalizedStringKey(tab.rawValue)).tag(tab)
                     }
                 }
-                Text("预设只调整颜色和柔光；字体、位置与动画保持当前设置。")
-                    .font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup("自定义颜色与柔光") {
-                    ColorPicker("光效主色", selection: colorBinding(\.highlight))
-                    ColorPicker("光效尾色", selection: Binding(get: { store.appearance.endColor.color }, set: {
-                        store.appearance.glowEnd = RingColor($0); store.appearance.lightPreset = .custom
-                    }))
-                    ColorPicker("待唱颜色", selection: colorBinding(\.resting))
-                    slider("光效强度", value: $store.appearance.glow, range: 0...1, suffix: "")
-                    slider("柔光范围", value: Binding(get: { store.appearance.spread }, set: { store.appearance.glowSpread = $0 }), range: 0...1, suffix: "")
-                        .disabled(store.appearance.glow == 0)
-                    Toggle("呼吸光效", isOn: Binding(get: { store.appearance.hasBreathing }, set: { store.appearance.breathing = $0 }))
-                        .disabled(store.appearance.glow == 0)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                switch appearanceTab {
+                case .typography: typographyOptions
+                case .color: colorOptions
+                case .motion: motionOptions
+                case .ornaments: ornamentOptions
                 }
-            }
-            SettingsGroup(title: "两侧律动") {
-                Toggle("两侧律动装饰", isOn: Binding(get: { store.appearance.hasOrnaments }, set: { store.appearance.ornaments = $0 }))
-                if store.appearance.hasOrnaments {
-                    DisclosureGroup("律动细节") {
-                        Picker("律动样式", selection: Binding(get: { store.appearance.ornament }, set: { store.appearance.ornamentStyle = $0 })) {
-                            ForEach(LyricsOrnamentStyle.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
-                        }.pickerStyle(.segmented)
-                        slider("装饰距文字", value: Binding(get: { store.appearance.sideGap }, set: { store.appearance.ornamentGap = $0 }), range: 0...160, suffix: "pt")
-                        slider("单侧装饰宽度", value: Binding(get: { store.appearance.sideWidth }, set: { store.appearance.ornamentWidth = $0 }), range: 24...180, suffix: "pt")
-                        slider("装饰高度", value: Binding(get: { store.appearance.sideHeight }, set: { store.appearance.ornamentHeight = $0 }), range: 8...120, suffix: "pt")
-                        Toggle("启用真实频谱", isOn: Binding(get: { store.appearance.capturesSpectrum }, set: { store.appearance.spectrumEnabled = $0 }))
-                        LyricsSpectrumStatus(spectrum: store.spectrum, model: model)
-                        HStack {
-                            Button("重试音频连接") { store.retrySpectrum() }.disabled(!store.appearance.capturesSpectrum || !store.appearance.enabled)
-                            Button("系统音频权限设置") {
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
-                            }
-                        }
-                        Text("真实频谱分析系统输出音频，首次启用需要系统音频权限；音频不保存、不上传，也不使用麦克风。关闭歌词、暂停播放或锁屏时停止采集。未启用或没有信号时保持静止。")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text("预览中的频谱为示意动画；实际显示使用音频信号。系统“减少动态效果”会关闭律动动画。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                Divider()
+                Button("恢复歌词外观默认值", action: resetAppearance)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
             }
             SettingsGroup(title: "播放器与账户") {
                 if store.media != .idle {
@@ -263,14 +209,148 @@ struct LyricsSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Button("恢复歌词外观默认值") {
-                var defaults = LyricsAppearance()
-                defaults.enabled = store.appearance.enabled
-                defaults.offset = store.appearance.offset
-                store.appearance = defaults
-            }.foregroundStyle(.secondary)
         }
     }
+
+    private func resetAppearance() {
+        var defaults = LyricsAppearance()
+        defaults.enabled = store.appearance.enabled
+        defaults.offset = store.appearance.offset
+        store.appearance = defaults
+    }
+
+    @ViewBuilder private var typographyOptions: some View {
+        Picker("字体", selection: $store.appearance.fontFamily) {
+            Text("系统字体").tag("System")
+            ForEach(NSFontManager.shared.availableFontFamilies.sorted(), id: \.self) { Text($0).tag($0) }
+        }
+        Picker("字重", selection: option(\.fontWeight, resolved: \.weight)) {
+            ForEach(LyricsFontWeight.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+        }
+        slider("字间距", value: option(\.tracking, resolved: \.letterSpacing), range: 0...12, suffix: "pt")
+        slider("字号", value: $store.appearance.fontSize, range: 8...120, suffix: "pt")
+        Picker("中文显示", selection: Binding(get: { store.appearance.variant }, set: { store.appearance.chineseVariant = $0 })) {
+            ForEach(LyricsChineseVariant.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+        }
+        DisclosureGroup("下一句、译文与罗马音") {
+            Toggle("显示下一句", isOn: $store.appearance.showNext)
+            Toggle("显示歌词译文", isOn: option(\.showTranslation, resolved: \.showsTranslation))
+            Toggle("显示罗马音", isOn: option(\.showRomanization, resolved: \.showsRomanization))
+            slider("辅助行字号", value: option(\.secondaryScale, resolved: \.supportingScale), range: 0.65...1.6, suffix: "")
+            slider("辅助行不透明度", value: option(\.secondaryOpacity, resolved: \.supportingOpacity), range: 0.2...1, suffix: "")
+            ColorPicker("辅助行颜色", selection: customColor(\.secondaryColor, resolved: \.supportingColor))
+            if store.appearance.secondaryColor != nil {
+                Button("辅助行跟随待唱颜色") { store.appearance.secondaryColor = nil }
+            }
+        }
+        slider("显示宽度", value: $store.appearance.width, range: 200...2000, suffix: "pt")
+        slider("距刘海间隔", value: $store.appearance.gap, range: -30...160, suffix: "pt")
+        Text("长句保持单行并横向滚动；展开刘海面板时暂时隐藏歌词。")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var colorOptions: some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            ForEach(LyricsLightPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
+                presetCard(preset)
+            }
+        }
+        Text("配色预设应用于主行文字与柔光。")
+            .font(.caption).foregroundStyle(.secondary)
+        DisclosureGroup("自定义颜色与柔光") {
+            ColorPicker("光效主色", selection: colorBinding(\.highlight))
+            ColorPicker("光效尾色", selection: Binding(get: { store.appearance.endColor.color }, set: {
+                store.appearance.glowEnd = RingColor($0); store.appearance.lightPreset = .custom
+            }))
+            ColorPicker("待唱颜色", selection: colorBinding(\.resting))
+            slider("光效强度", value: $store.appearance.glow, range: 0...1, suffix: "")
+            slider("柔光范围", value: Binding(get: { store.appearance.spread }, set: { store.appearance.glowSpread = $0 }), range: 0...1, suffix: "")
+                .disabled(store.appearance.glow == 0)
+            Toggle("呼吸光效", isOn: Binding(get: { store.appearance.hasBreathing }, set: { store.appearance.breathing = $0 }))
+                .disabled(store.appearance.glow == 0)
+        }
+        DisclosureGroup("描边、阴影与底板") {
+            slider("描边粗细", value: option(\.outlineWidth, resolved: \.outline), range: 0...5, suffix: "pt")
+            ColorPicker("描边颜色", selection: customColor(\.outlineColor, resolved: \.outlineTint))
+                .disabled(store.appearance.outline == 0)
+            slider("文字阴影", value: option(\.shadowStrength, resolved: \.shadow), range: 0...1, suffix: "")
+            slider("主行底板不透明度", value: option(\.backdropOpacity, resolved: \.backdrop), range: 0...0.85, suffix: "")
+            ColorPicker("主行底板颜色", selection: customColor(\.backdropColor, resolved: \.backdropTint))
+                .disabled(store.appearance.backdrop == 0)
+        }
+    }
+
+    @ViewBuilder private var motionOptions: some View {
+        Picker("歌词视觉效果", selection: Binding(get: { store.appearance.style }, set: { store.appearance.visualStyle = $0 })) {
+            ForEach(LyricsVisualStyle.allCases, id: \.self) { style in
+                Text(LocalizedStringKey(style.title)).tag(style)
+            }
+        }.pickerStyle(.segmented)
+        Text(LocalizedStringKey(store.appearance.style.detail))
+            .font(.caption).foregroundStyle(.secondary)
+        Picker("高亮形式", selection: $store.appearance.motion) {
+            ForEach(LyricsAnimation.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+        }.pickerStyle(.segmented)
+        Text(LocalizedStringKey(motionDescription)).font(.caption).foregroundStyle(.secondary)
+        if store.appearance.motion == .wave { slider("波浪高度", value: $store.appearance.lift, range: 0...40, suffix: "pt") }
+        if store.appearance.motion == .dock {
+            slider("放大幅度", value: Binding(get: { store.appearance.dockAmount }, set: { store.appearance.dockScale = $0 }), range: 0.1...1.2, suffix: "")
+        }
+        if store.appearance.style == .elastic {
+            slider("弹性强度", value: option(\.elasticStrength, resolved: \.elasticity), range: 0...1.5, suffix: "")
+        }
+        if store.appearance.style == .flowing {
+            slider("亮芯宽度", value: option(\.shineWidth, resolved: \.shineAmount), range: 0.3...2, suffix: "")
+        }
+        Picker("换行过渡", selection: option(\.lineTransition, resolved: \.transition)) {
+            ForEach(LyricsLineTransition.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+        }
+        DisclosureGroup("逐字时间轴") {
+            Toggle("无逐字数据时估算动画", isOn: Binding(get: { store.appearance.usesEstimatedTiming }, set: { store.appearance.estimatedAnimation = $0 }))
+            Text("估算会将整句时间分配给文字，不能保证与演唱同步。默认只对真实逐字数据播放逐字动画。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var ornamentOptions: some View {
+        Toggle("两侧律动装饰", isOn: Binding(get: { store.appearance.hasOrnaments }, set: { store.appearance.ornaments = $0 }))
+        if store.appearance.hasOrnaments {
+            Group {
+                Picker("律动样式", selection: Binding(get: { store.appearance.ornament }, set: { store.appearance.ornamentStyle = $0 })) {
+                    ForEach(LyricsOrnamentStyle.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
+                }.pickerStyle(.segmented)
+                slider("装饰距文字", value: Binding(get: { store.appearance.sideGap }, set: { store.appearance.ornamentGap = $0 }), range: 0...160, suffix: "pt")
+                slider("单侧装饰宽度", value: Binding(get: { store.appearance.sideWidth }, set: { store.appearance.ornamentWidth = $0 }), range: 24...180, suffix: "pt")
+                slider("装饰高度", value: Binding(get: { store.appearance.sideHeight }, set: { store.appearance.ornamentHeight = $0 }), range: 8...120, suffix: "pt")
+                slider("装饰不透明度", value: option(\.ornamentOpacity, resolved: \.sideOpacity), range: 0.1...1, suffix: "")
+                slider("频谱灵敏度", value: option(\.ornamentSensitivity, resolved: \.sideSensitivity), range: 0.3...2, suffix: "")
+            }
+            DisclosureGroup("真实频谱与音频权限") {
+                Toggle("启用真实频谱", isOn: Binding(get: { store.appearance.capturesSpectrum }, set: { store.appearance.spectrumEnabled = $0 }))
+                LyricsSpectrumStatus(spectrum: store.spectrum, model: model)
+                HStack {
+                    Button("重试音频连接") { store.retrySpectrum() }.disabled(!store.appearance.capturesSpectrum || !store.appearance.enabled)
+                    Button("系统音频权限设置") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+                    }
+                }
+                Text("真实频谱分析系统输出音频，首次启用需要系统音频权限；音频不保存、不上传，也不使用麦克风。关闭歌词、暂停播放或锁屏时停止采集。未启用或没有信号时保持静止。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("预览中的频谱为示意动画；实际显示使用音频信号。系统“减少动态效果”会关闭律动动画。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func option<Value>(_ key: WritableKeyPath<LyricsAppearance, Value?>, resolved: KeyPath<LyricsAppearance, Value>) -> Binding<Value> {
+        Binding(get: { store.appearance[keyPath: resolved] }, set: { store.appearance[keyPath: key] = $0 })
+    }
+
+    private func customColor(_ key: WritableKeyPath<LyricsAppearance, RingColor?>, resolved: KeyPath<LyricsAppearance, RingColor>) -> Binding<Color> {
+        let value = option(key, resolved: resolved)
+        return Binding(get: { value.wrappedValue.color }, set: { value.wrappedValue = RingColor($0) })
+    }
+
     private func colorBinding(_ key: WritableKeyPath<LyricsAppearance, RingColor>) -> Binding<Color> {
         Binding(get: { store.appearance[keyPath: key].color }, set: {
             store.appearance[keyPath: key] = RingColor($0)
@@ -304,11 +384,14 @@ struct LyricsSettingsView: View {
         min(LyricsDisplayMetrics.width(contentWidth: store.appearance.width, appearance: store.appearance), (NotchScreen.preferred?.frame.width ?? 1440) - 8)
     }
     private var preview: some View {
-        let scale = min(1, previewWidth / virtualWidth)
         let lyricHeight = LyricsDocument.demo.lines.map {
             LyricsDisplayMetrics.height(document: .demo, time: $0.start, appearance: store.appearance, width: virtualWidth)
         }.max() ?? 140
         let height = model.menuBarHeight + store.appearance.gap - LyricsDisplayMetrics.topInset(store.appearance) + lyricHeight
+        let scale = min(1, previewWidth / virtualWidth, 240 / max(1, height))
+        let colors = lightPreview
+            ? [Color(red: 0.94, green: 0.95, blue: 0.98), Color(red: 0.76, green: 0.82, blue: 0.91)]
+            : [Color(red: 0.1, green: 0.13, blue: 0.24), Color(red: 0.2, green: 0.14, blue: 0.29)]
         return GeometryReader { geometry in
             VStack(spacing: 0) {
                 UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18)
@@ -321,9 +404,9 @@ struct LyricsSettingsView: View {
             .scaleEffect(scale, anchor: .top)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         }
-        .frame(height: min(600, max(80, height * scale)))
+        .frame(height: max(80, height * scale))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { previewWidth = $0 }
-        .background(LinearGradient(colors: [Color(red: 0.1, green: 0.13, blue: 0.24), Color(red: 0.2, green: 0.14, blue: 0.29)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
+        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
         .clipped()
     }
     private var motionDescription: String {

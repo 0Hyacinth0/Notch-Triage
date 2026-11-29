@@ -41,7 +41,7 @@ private struct LyricsOrnamentCanvas: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: paused || reduceMotion || (!demonstration && frame.bands.allSatisfy { $0 < 0.001 } && frame.previous.allSatisfy { $0 < 0.001 }))) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
-            let levels = levels(at: time)
+            let levels = levels(at: time).map { min(1, $0 * appearance.sideSensitivity) }
             Canvas { context, size in
                 let width = appearance.sideWidth
                 let height = appearance.sideHeight
@@ -99,6 +99,7 @@ private struct LyricsOrnamentCanvas: View {
                     }
                 }
             }
+            .opacity(appearance.sideOpacity)
         }
     }
     private func levels(at time: Double) -> [Double] {
