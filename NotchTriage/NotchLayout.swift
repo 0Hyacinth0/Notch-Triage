@@ -36,6 +36,18 @@ enum NotchLayout {
         max(minimumMenuBarHeight, screenFrame.maxY - visibleFrame.maxY)
     }
 
+    static func lyricsTopOffset(
+        menuBarHeight: CGFloat,
+        safeAreaTop: CGFloat,
+        gap: CGFloat,
+        hidesNotchPanel: Bool
+    ) -> CGFloat {
+        if hidesNotchPanel {
+            return max(menuBarHeight, safeAreaTop) + max(0, gap)
+        }
+        return menuBarHeight + gap
+    }
+
     static func panelHeight(
         menuBarHeight: CGFloat,
         phase: PanelGeometryPhase,

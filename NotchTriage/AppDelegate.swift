@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lyricsController: LyricsOverlayController?
     private var companionController: CompanionDesktopController?
     private var settingsWindowController: SettingsWindowController?
+    private var lyricsStatusItem: NSStatusItem?
+    private var statusItemSubscription: AnyCancellable?
 
     nonisolated static func shouldStartAppServices(
         environment: [String: String]
@@ -45,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = NotchPanelController(model: model)
         panelController = controller
         controller.show()
+        statusItemSubscription = Publishers.CombineLatest(model.$hidesNotchPanel, model.$appLanguage)
+            .sink { [weak self] hidden, language in
+                self?.updateLyricsStatusItem(visible: hidden, language: language)
+            }
         lyricsController = LyricsOverlayController(model: model)
         model.companion.settingsOpener = { [weak model] in
             UserDefaults.standard.set("companion", forKey: "NotchTriage.Settings.selectedPane")
@@ -67,8 +73,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    func showNotchPanel() {
-        panelController?.show()
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard model.hidesNotchPanel else { return true }
+        model.openSettings()
+        return false
+    }
+
+    @objc func showNotchPanel() {
+        if model.hidesNotchPanel {
+            model.hidesNotchPanel = false
+        } else {
+            panelController?.show()
+        }
+    }
+
+    @objc private func openLyricsSettings() {
+        UserDefaults.standard.set("lyrics", forKey: "NotchTriage.Settings.selectedPane")
+        model.openSettings()
+    }
+
+    private func updateLyricsStatusItem(visible: Bool, language: AppLanguage) {
+        guard visible else {
+            if let lyricsStatusItem { NSStatusBar.system.removeStatusItem(lyricsStatusItem) }
+            lyricsStatusItem = nil
+            return
+        }
+
+        let item = lyricsStatusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(
+            systemSymbolName: "music.note",
+            accessibilityDescription: language.localized("Notch Triage 歌词")
+        )
+        item.button?.toolTip = language.localized("Notch Triage 歌词")
+        let menu = NSMenu()
+        let settings = menu.addItem(
+            withTitle: language.localized("歌词设置…"),
+            action: #selector(openLyricsSettings),
+            keyEquivalent: ""
+        )
+        settings.target = self
+        let restore = menu.addItem(
+            withTitle: language.localized("显示刘海面板"),
+            action: #selector(showNotchPanel),
+            keyEquivalent: ""
+        )
+        restore.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: language.localized("退出 Notch Triage"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
+        item.menu = menu
+        lyricsStatusItem = item
     }
 }
 
@@ -211,7 +265,11 @@ final class NotchPanelController {
         hostingView.sizingOptions = []
         panel.contentView = hostingView
 
-        installOutsideClickMonitors()
+        model.$hidesNotchPanel
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.scheduleResize(animated: false) }
+            .store(in: &cancellables)
 
         model.$panelState
             .map { $0.windowGeometryPhase }
@@ -291,7 +349,21 @@ final class NotchPanelController {
             state: model.panelState,
             animated: false
         )
-        panel.orderFrontRegardless()
+    }
+
+    private func hide() {
+        resizeRevision += 1
+        frameAnimationTimer?.invalidate()
+        frameAnimationTimer = nil
+        outsideCollapseTask?.cancel()
+        outsideCollapseTask = nil
+        if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
+        globalMouseMonitor = nil
+        localMouseMonitor = nil
+        if panel.isKeyWindow { panel.resignKey() }
+        panel.orderOut(nil)
+        model.companion.nestFeedback.surfaceFrame = nil
     }
 
     private func scheduleResize(animated: Bool) {
@@ -314,7 +386,11 @@ final class NotchPanelController {
         state: PanelState,
         animated: Bool
     ) {
-        guard let screen = preferredScreen() else { return }
+        guard !model.hidesNotchPanel, let screen = preferredScreen() else {
+            hide()
+            return
+        }
+        if localMouseMonitor == nil { installOutsideClickMonitors() }
         let shouldAnimate = animated
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
@@ -526,6 +602,7 @@ final class NotchPanelController {
     }
 
     private func scheduleGlobalOutsideCollapse() {
+        guard !model.hidesNotchPanel else { return }
         outsideCollapseTask?.cancel()
         outsideCollapseTask = Task { @MainActor [weak self] in
             while NSEvent.pressedMouseButtons != 0 {

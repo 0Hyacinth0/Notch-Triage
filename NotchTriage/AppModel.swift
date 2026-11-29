@@ -36,6 +36,7 @@ final class AppModel: ObservableObject {
     }
 
     enum PreferenceKey {
+        static let hidesNotchPanel = "notch.hidesNotchPanel"
         static let appLanguage = "notch.appLanguage"
         static let leftWingContent = "notch.leftWingContent"
         static let rightWingContent = "notch.rightWingContent"
@@ -58,6 +59,25 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var panelState = PanelState()
+    @Published var hidesNotchPanel: Bool {
+        didSet {
+            guard oldValue != hidesNotchPanel else { return }
+            UserDefaults.standard.set(hidesNotchPanel, forKey: PreferenceKey.hidesNotchPanel)
+            if hidesNotchPanel {
+                sendPanelEvent(.reset)
+                fileDropActivationTask?.cancel()
+                fileDropExitTask?.cancel()
+                fileDropSafetyTask?.cancel()
+                pendingFileDropSessionID = nil
+                refreshScheduler.setInteractive(false)
+                if !lyrics.appearance.enabled { lyrics.appearance.enabled = true }
+                accessibilityRequestTask?.cancel()
+            }
+            if areApplicationServicesRunning {
+                syncPanelServices()
+            }
+        }
+    }
     @Published var appLanguage: AppLanguage {
         didSet {
             UserDefaults.standard.set(
@@ -415,6 +435,7 @@ final class AppModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        hidesNotchPanel = defaults.bool(forKey: PreferenceKey.hidesNotchPanel)
         autoDismissBanners = NotificationBannerPreferences.restoreAutoDismissBanners(
             from: defaults
         )
@@ -612,7 +633,10 @@ final class AppModel: ObservableObject {
             id: .notifications,
             compactInterval: 1.5,
             interactiveInterval: 1,
-            action: { [weak self] in self?.notificationService.refreshNow() }
+            action: { [weak self] in
+                guard let self, !self.hidesNotchPanel else { return }
+                self.notificationService.refreshNow()
+            }
         ),
         .init(
             id: .media,
@@ -645,7 +669,10 @@ final class AppModel: ObservableObject {
             id: .brightness,
             compactInterval: 8,
             interactiveInterval: 4,
-            action: { [weak self] in self?.systemHUDService.refreshBrightness() }
+            action: { [weak self] in
+                guard let self, !self.hidesNotchPanel else { return }
+                self.systemHUDService.refreshBrightness()
+            }
         ),
         .init(
             id: .updates,
@@ -668,18 +695,27 @@ final class AppModel: ObservableObject {
         codexService.start()
         aiUsage.refreshAll()
         mediaService.start()
-        notificationService.autoDismissBanners = autoDismissBanners
-        notificationService.start(promptForAccessibility: true)
         trashService.start()
         powerService.start()
-        acceptsSystemHUDEvents = true
-        systemHUDService.start()
+        syncPanelServices()
         refreshLaunchAtLoginStatus()
         refreshScheduler.start()
         activityMonitor.start()
         startClipboardHistoryLifecycle()
         checkForUpdates(context: .automatic)
         diagnostics.recordLifecycle("应用服务已启动；后台刷新由统一调度器管理")
+    }
+
+    private func syncPanelServices() {
+        acceptsSystemHUDEvents = !hidesNotchPanel
+        if hidesNotchPanel {
+            notificationService.stop()
+            systemHUDService.stop()
+        } else {
+            notificationService.autoDismissBanners = autoDismissBanners
+            notificationService.start(promptForAccessibility: true)
+            if !isBackgroundRefreshPaused { systemHUDService.start() }
+        }
     }
 
     func stop() {
@@ -729,7 +765,8 @@ final class AppModel: ObservableObject {
     }
 
     func toggleExpanded() {
-        guard !panelState.blocksOrdinaryPanelInput,
+        guard !hidesNotchPanel,
+              !panelState.blocksOrdinaryPanelInput,
               !isPanelClosing else { return }
         if isExpanded {
             collapseExpanded()

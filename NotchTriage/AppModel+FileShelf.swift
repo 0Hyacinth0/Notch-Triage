@@ -190,6 +190,7 @@ extension AppModel {
     }
 
     func showWorkspace(section: WorkspaceSection) {
+        if hidesNotchPanel { hidesNotchPanel = false }
         guard !panelState.blocksOrdinaryPanelInput else { return }
         setWorkspaceSection(section)
         if !isExpanded || isPanelClosing {

@@ -770,3 +770,12 @@
 "装饰不透明度" = "Visualizer Opacity";
 "频谱灵敏度" = "Visualizer Sensitivity";
 "真实频谱与音频权限" = "Live Spectrum & Audio Permissions";
+
+/* Lyrics without the notch panel */
+"隐藏刘海面板" = "Hide Notch Panel";
+"隐藏 Notch Triage 的刘海面板后，歌词仍可显示在屏幕顶部区域下方。可从菜单栏音符图标恢复面板。" = "Lyrics can still appear below the top of the screen with the Notch Triage panel hidden. Restore the panel from the music note in the menu bar.";
+"Notch Triage 歌词" = "Notch Triage Lyrics";
+"歌词设置…" = "Lyrics Settings…";
+"结束桌面预览" = "End Desktop Preview";
+"在桌面预览 30 秒" = "Preview on Desktop for 30 Seconds";
+"距顶部区域间隔" = "Gap Below Top Area";

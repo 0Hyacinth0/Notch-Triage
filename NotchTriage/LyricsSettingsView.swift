@@ -22,6 +22,9 @@ struct LyricsSettingsView: View {
         SettingsPage(title: "歌词显示", subtitle: "让歌词在刘海下方随音乐流动。", symbol: "text.quote") {
             SettingsGroup(title: "外观与特效") {
                 Toggle("启用歌词显示", isOn: $store.appearance.enabled)
+                Toggle("隐藏刘海面板", isOn: $model.hidesNotchPanel)
+                Text("隐藏 Notch Triage 的刘海面板后，歌词仍可显示在屏幕顶部区域下方。可从菜单栏音符图标恢复面板。")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Image(systemName: store.document == nil ? "music.note" : "checkmark.circle.fill")
                         .foregroundStyle(store.document == nil ? Color.secondary : Color.green)
@@ -57,7 +60,7 @@ struct LyricsSettingsView: View {
                     .help(model.localized(previewPaused ? "继续示意" : "暂停示意"))
                     .accessibilityLabel(model.localized(previewPaused ? "继续示意" : "暂停示意"))
                     Spacer()
-                    Button(store.previewing ? "结束刘海预览" : "在刘海下方预览 30 秒") { store.togglePreview() }
+                    Button(store.previewing ? "结束桌面预览" : "在桌面预览 30 秒") { store.togglePreview() }
                 }
                 Divider()
                 Picker("外观与特效", selection: $appearanceTab) {
@@ -244,9 +247,16 @@ struct LyricsSettingsView: View {
             }
         }
         slider("显示宽度", value: $store.appearance.width, range: 200...2000, suffix: "pt")
-        slider("距刘海间隔", value: $store.appearance.gap, range: -30...160, suffix: "pt")
-        Text("长句保持单行并横向滚动；展开刘海面板时暂时隐藏歌词。")
-            .font(.caption).foregroundStyle(.secondary)
+        if model.hidesNotchPanel {
+            slider("距顶部区域间隔", value: Binding(
+                get: { max(0, store.appearance.gap) },
+                set: { store.appearance.gap = $0 }
+            ), range: 0...160, suffix: "pt")
+        } else {
+            slider("距刘海间隔", value: $store.appearance.gap, range: -30...160, suffix: "pt")
+            Text("长句保持单行并横向滚动；展开刘海面板时暂时隐藏歌词。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private var colorOptions: some View {
@@ -380,25 +390,40 @@ struct LyricsSettingsView: View {
         .accessibilityLabel(LocalizedStringKey(preset.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private var virtualWidth: CGFloat {
-        min(LyricsDisplayMetrics.width(contentWidth: store.appearance.width, appearance: store.appearance), (NotchScreen.preferred?.frame.width ?? 1440) - 8)
-    }
     private var preview: some View {
+        let hidesNotchPanel = model.hidesNotchPanel
+        let screen = NotchScreen.lyricsDisplay(hidesNotchPanel: hidesNotchPanel)
+        let virtualWidth = min(
+            LyricsDisplayMetrics.width(contentWidth: store.appearance.width, appearance: store.appearance),
+            (screen?.frame.width ?? 1440) - 8
+        )
+        let menuHeight = screen.map {
+            NotchLayout.menuBarHeight(screenFrame: $0.frame, visibleFrame: $0.visibleFrame)
+        } ?? model.menuBarHeight
+        let topOffset = NotchLayout.lyricsTopOffset(
+            menuBarHeight: menuHeight,
+            safeAreaTop: screen?.safeAreaInsets.top ?? 0,
+            gap: store.appearance.gap,
+            hidesNotchPanel: hidesNotchPanel
+        )
+        let lyricInset = topOffset - LyricsDisplayMetrics.topInset(store.appearance)
         let lyricHeight = LyricsDocument.demo.lines.map {
             LyricsDisplayMetrics.height(document: .demo, time: $0.start, appearance: store.appearance, width: virtualWidth)
         }.max() ?? 140
-        let height = model.menuBarHeight + store.appearance.gap - LyricsDisplayMetrics.topInset(store.appearance) + lyricHeight
+        let height = lyricInset + lyricHeight
         let scale = min(1, previewWidth / virtualWidth, 240 / max(1, height))
         let colors = lightPreview
             ? [Color(red: 0.94, green: 0.95, blue: 0.98), Color(red: 0.76, green: 0.82, blue: 0.91)]
             : [Color(red: 0.1, green: 0.13, blue: 0.24), Color(red: 0.2, green: 0.14, blue: 0.29)]
         return GeometryReader { geometry in
-            VStack(spacing: 0) {
-                UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18)
-                    .fill(.black).frame(width: model.notchWidth, height: model.menuBarHeight)
+            ZStack(alignment: .top) {
+                if !hidesNotchPanel {
+                    UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18)
+                        .fill(.black).frame(width: model.notchWidth, height: menuHeight)
+                }
                 LyricsDisplayView(document: .demo, appearance: store.appearance, elapsed: { _ in 0 }, playing: !previewPaused, demo: true)
                     .frame(width: virtualWidth, height: lyricHeight)
-                    .padding(.top, store.appearance.gap - LyricsDisplayMetrics.topInset(store.appearance))
+                    .offset(y: lyricInset)
             }
             .frame(width: virtualWidth, height: height, alignment: .top)
             .scaleEffect(scale, anchor: .top)

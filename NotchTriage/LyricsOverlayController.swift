@@ -4,7 +4,18 @@ import SwiftUI
 
 @MainActor private struct LyricsOverlayContent: View {
     @ObservedObject var store: LyricsStore
+    let hidesNotchPanel: Bool
+
     var body: some View {
+        if hidesNotchPanel {
+            let protectedPadding = max(0, LyricsDisplayMetrics.topInset(store.appearance) - max(0, store.appearance.gap))
+            content.mask(alignment: .top) { Rectangle().padding(.top, protectedPadding) }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         Group {
             if store.previewing {
                 LyricsDisplayView(document: .demo, appearance: store.appearance, elapsed: { _ in 0 }, demo: true)
@@ -38,6 +49,7 @@ import SwiftUI
             // Published emits before assignment; update visibility with the committed values.
             self?.scheduleRefresh()
         }.store(in: &subscriptions)
+        model.$hidesNotchPanel.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &subscriptions)
         model.$panelState.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
@@ -55,9 +67,10 @@ import SwiftUI
     }
     private func refresh() {
         let store = model.lyrics
-        guard !asleep, model.panelState.mode == .compact,
+        let hidesNotchPanel = model.hidesNotchPanel
+        guard !asleep, hidesNotchPanel || model.panelState.mode == .compact,
               store.previewing || (store.appearance.enabled && store.document != nil && store.canSynchronize),
-              let screen = NotchScreen.preferred else {
+              let screen = NotchScreen.lyricsDisplay(hidesNotchPanel: hidesNotchPanel) else {
             store.setSpectrumVisible(false)
             panel.orderOut(nil)
             // Remove the animated tree as well as the window while hidden.
@@ -73,13 +86,24 @@ import SwiftUI
             measuredHeight = LyricsDisplayMetrics.maximumHeight(store.appearance)
             measuredDocument = document; measuredAppearance = store.appearance; measuredWidth = width
         }
-        let height = min(screen.frame.height - model.menuBarHeight, measuredHeight)
-        let inset = LyricsDisplayMetrics.topInset(store.appearance)
         let menu = NotchLayout.menuBarHeight(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-        let frame = NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - menu - store.appearance.gap + inset - height, width: width, height: height)
+        let topOffset = NotchLayout.lyricsTopOffset(
+            menuBarHeight: menu,
+            safeAreaTop: screen.safeAreaInsets.top,
+            gap: store.appearance.gap,
+            hidesNotchPanel: hidesNotchPanel
+        )
+        let inset = LyricsDisplayMetrics.topInset(store.appearance)
+        let top = screen.frame.maxY - topOffset + inset
+        let height = min(max(1, top - screen.frame.minY), measuredHeight)
+        let frame = NSRect(x: screen.frame.midX - width / 2, y: top - height, width: width, height: height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        if panel.contentView == nil {
-            let hosting = NSHostingView(rootView: LyricsOverlayContent(store: store))
+        if let hosting = panel.contentView as? NSHostingView<LyricsOverlayContent> {
+            if hosting.rootView.hidesNotchPanel != hidesNotchPanel {
+                hosting.rootView = LyricsOverlayContent(store: store, hidesNotchPanel: hidesNotchPanel)
+            }
+        } else {
+            let hosting = NSHostingView(rootView: LyricsOverlayContent(store: store, hidesNotchPanel: hidesNotchPanel))
             hosting.sizingOptions = []
             panel.contentView = hosting
         }
@@ -90,5 +114,17 @@ import SwiftUI
 enum NotchScreen {
     @MainActor static var preferred: NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    @MainActor static func lyricsDisplay(hidesNotchPanel: Bool) -> NSScreen? {
+        if hidesNotchPanel, let builtIn = NSScreen.screens.first(where: { screen in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+                return false
+            }
+            return CGDisplayIsBuiltin(number.uint32Value) != 0
+        }) {
+            return builtIn
+        }
+        return preferred
     }
 }

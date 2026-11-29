@@ -581,6 +581,7 @@ import SwiftUI
         store.pause()
     }
     private func canNest(at pointer: NSPoint, on screen: NSScreen) -> Bool {
+        guard model?.hidesNotchPanel != true else { return false }
         let targetScreen = NotchScreen.preferred ?? screen
         let surface: NSRect
         if let resolved = store.nestFeedback.surfaceFrame {

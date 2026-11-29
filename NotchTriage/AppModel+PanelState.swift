@@ -9,6 +9,7 @@ extension AppModel {
     var systemHUD: SystemHUDSnapshot? { panelState.systemHUD }
 
     func sendPanelEvent(_ event: PanelEvent) {
+        guard !hidesNotchPanel || event == .reset else { return }
         var nextState = panelState
         let effects = nextState.reduce(event)
         if nextState != panelState {

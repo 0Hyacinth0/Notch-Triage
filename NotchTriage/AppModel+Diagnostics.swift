@@ -83,7 +83,7 @@ extension AppModel {
             setClipboardHistoryPaused(true)
         } else {
             sendPanelEvent(.activityResumed)
-            systemHUDService.start()
+            if !hidesNotchPanel { systemHUDService.start() }
             setClipboardHistoryPaused(false)
         }
 

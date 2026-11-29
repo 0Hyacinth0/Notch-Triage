@@ -218,6 +218,7 @@ extension AppModel {
     }
 
     private func presentAutomaticUpdatePromptIfNeeded(for release: AppRelease) {
+        guard !hidesNotchPanel else { return }
         let defaults = UserDefaults.standard
         guard defaults.string(forKey: PreferenceKey.lastPromptedVersion)
                 != release.version else { return }
