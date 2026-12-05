@@ -16,7 +16,6 @@ struct PanelGeometry: Equatable {
 enum NotchLayout {
     static let panelWidth: CGFloat = 560
     static let hoveredHeight: CGFloat = 74
-    static let nestControlOverflow: CGFloat = 15
     static let expandedGap: CGFloat = 16
     static let expandedPanelWidth: CGFloat = 520
     static let expandedPanelHeight: CGFloat = 460
@@ -48,22 +47,12 @@ enum NotchLayout {
         return menuBarHeight + gap
     }
 
-    static func panelHeight(
-        menuBarHeight: CGFloat,
-        phase: PanelGeometryPhase,
-        nestControlVisible: Bool = false
-    ) -> CGFloat {
-        let baseHeight: CGFloat
+    static func panelHeight(menuBarHeight: CGFloat, phase: PanelGeometryPhase) -> CGFloat {
         switch phase {
-        case .compact:
-            baseHeight = menuBarHeight
-        case .peek:
-            baseHeight = max(menuBarHeight, hoveredHeight)
-        case .workspace:
-            baseHeight = expandedHeight
+        case .compact: menuBarHeight
+        case .peek: max(menuBarHeight, hoveredHeight)
+        case .workspace: expandedHeight
         }
-        guard nestControlVisible, phase != .workspace else { return baseHeight }
-        return baseHeight + nestControlOverflow
     }
 
     static func windowFrame(
@@ -83,14 +72,9 @@ enum NotchLayout {
         menuBarHeight: CGFloat,
         phase: PanelGeometryPhase,
         compactSurfaceWidth: CGFloat = panelWidth,
-        compactSurfaceHorizontalOffset: CGFloat = 0,
-        nestControlVisible: Bool = false
+        compactSurfaceHorizontalOffset: CGFloat = 0
     ) -> PanelGeometry {
-        let height = panelHeight(
-            menuBarHeight: menuBarHeight,
-            phase: phase,
-            nestControlVisible: nestControlVisible
-        )
+        let height = panelHeight(menuBarHeight: menuBarHeight, phase: phase)
         let windowFrame = windowFrame(
             screenFrame: screenFrame,
             height: height

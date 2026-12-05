@@ -33,27 +33,18 @@ import AppKit
         atlases[name] = loaded
         return loaded
     }
-    static func sprite(family: Int, form: Int, pose: CompanionPose, frame: Int) -> NSImage? {
+    static func sprite(family: Int, form: Int, pose: CompanionPose) -> NSImage? {
         let name: String
         let alternate: Int
         switch pose {
-        case .carried:
+        case .idle:
             name = "CompanionIdleCarry"
-            alternate = 1
-        case .sleep:
-            name = "CompanionRestStretch"
             alternate = 0
         case .stretch:
             name = "CompanionRestStretch"
             alternate = 1
-        case .wave, .cuddle, .groom:
+        case .wave:
             name = "CompanionWaveEat"
-            alternate = 0
-        case .eat:
-            name = "CompanionWaveEat"
-            alternate = 1
-        case .idle, .walk, .look:
-            name = "CompanionIdleCarry"
             alternate = 0
         }
         guard let atlas = atlas(name) else { return nil }
@@ -67,10 +58,7 @@ import AppKit
         let neutral = Self.atlas("CompanionIdleCarry")?.regions[family * 8 + form * 2] ?? region
         let scale = min(maxSize / max(neutral.width, neutral.height), 120 / max(source.width, source.height))
         let size = NSSize(width: source.width * scale, height: source.height * scale)
-        let phase = [0.0, 1.0, 0.0, -1.0][frame % 4]
-        var destination = NSRect(x: (128 - size.width) / 2, y: 8, width: size.width, height: size.height)
-        if pose == .carried { destination.origin.y += phase * 1.2 }
-        if pose == .stretch { destination.origin.y += abs(phase) * 2 }
+        let destination = NSRect(x: (128 - size.width) / 2, y: 8, width: size.width, height: size.height)
         func drawSource(in rect: NSRect) {
             NSGraphicsContext.saveGraphicsState()
             let contour = NSBezierPath()
@@ -89,35 +77,7 @@ import AppKit
         let image = NSImage(size: NSSize(width: 128, height: 128))
         image.lockFocus()
         NSGraphicsContext.current?.imageInterpolation = .none
-        if pose == .walk {
-            // Animate the lower body as two alternating leg strips while the
-            // upper body keeps its silhouette and all the original details.
-            let split = destination.minY + destination.height * 0.22
-            NSGraphicsContext.saveGraphicsState()
-            NSRect(x: 0, y: split, width: 128, height: 128 - split).clip()
-            drawSource(in: destination)
-            NSGraphicsContext.restoreGraphicsState()
-            for side in 0..<2 {
-                NSGraphicsContext.saveGraphicsState()
-                NSRect(
-                    x: destination.minX + Double(side) * destination.width / 2, y: 0,
-                    width: destination.width / 2, height: split
-                ).clip()
-                var leg = destination
-                leg.origin.y += (side == 0 ? phase : -phase) * 1.8
-                drawSource(in: leg)
-                NSGraphicsContext.restoreGraphicsState()
-            }
-        } else {
-            if pose == .wave || pose == .cuddle || pose == .groom {
-                let transform = NSAffineTransform()
-                transform.translateX(by: 64, yBy: 8)
-                transform.rotate(byDegrees: phase * 2)
-                transform.translateX(by: -64, yBy: -8)
-                transform.concat()
-            }
-            drawSource(in: destination)
-        }
+        drawSource(in: destination)
         image.unlockFocus()
         return image
     }

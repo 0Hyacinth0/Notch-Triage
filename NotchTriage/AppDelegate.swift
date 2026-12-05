@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
     private var panelController: NotchPanelController?
     private var lyricsController: LyricsOverlayController?
-    private var companionController: CompanionDesktopController?
+    private var fishingController: FishingCabinController?
     private var settingsWindowController: SettingsWindowController?
     private var lyricsStatusItem: NSStatusItem?
     private var statusItemSubscription: AnyCancellable?
@@ -52,18 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.updateLyricsStatusItem(visible: hidden, language: language)
             }
         lyricsController = LyricsOverlayController(model: model)
-        model.companion.settingsOpener = { [weak model] in
-            UserDefaults.standard.set("companion", forKey: "NotchTriage.Settings.selectedPane")
-            model?.openSettings()
-        }
-        companionController = CompanionDesktopController(store: model.companion, model: model)
+        fishingController = FishingCabinController(store: model.companion)
         model.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         model.settingsWindowOpener = nil
-        companionController?.stop()
-        model.companion.settingsOpener = nil
+        fishingController?.stop()
         model.stop()
     }
 
@@ -279,17 +274,6 @@ final class NotchPanelController {
             }
             .store(in: &cancellables)
 
-        Publishers.CombineLatest(
-            model.companion.nestFeedback.$occupied,
-            model.companion.nestFeedback.$draggingOut
-        )
-        .map { $0 || $1 }
-        .removeDuplicates()
-        .sink { [weak self] _ in
-            self?.scheduleResize(animated: true)
-        }
-        .store(in: &cancellables)
-
         model.$panelState
             .map { !$0.isExpanded && !$0.isPresentingFileDropTarget }
             .removeDuplicates()
@@ -363,7 +347,6 @@ final class NotchPanelController {
         localMouseMonitor = nil
         if panel.isKeyWindow { panel.resignKey() }
         panel.orderOut(nil)
-        model.companion.nestFeedback.surfaceFrame = nil
     }
 
     private func scheduleResize(animated: Bool) {
@@ -431,13 +414,8 @@ final class NotchPanelController {
             compactSurfaceHorizontalOffset: NotchLayout.compactSurfaceHorizontalOffset(
                 leftWingWidth: leftWingWidth,
                 rightWingWidth: rightWingWidth
-            ),
-            nestControlVisible: (model.isHoveringNotch || model.isExpanded)
-                && model.companion.nestFeedback.occupied
-                || model.companion.nestFeedback.draggingOut
+            )
         )
-        model.companion.nestFeedback.surfaceFrame = geometry.hoverTrackingFrame
-        model.companion.nestFeedback.centerX = screen.frame.midX
         let frame = geometry.windowFrame
         hostedPanelGeometry.update(size: frame.size)
         let expanded = state.isExpanded
