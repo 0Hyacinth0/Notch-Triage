@@ -89,6 +89,7 @@ struct NotchRootView: View {
             }
             .buttonStyle(StableNotchButtonStyle())
             .contextMenu {
+                FishingCabinMenuButton(store: model.companion)
                 Button {
                     model.openSettings()
                 } label: {

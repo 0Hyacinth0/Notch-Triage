@@ -8,11 +8,22 @@ import Combine
     @Published private(set) var action = ""
     @Published private(set) var actionRevision = 0
     @Published private(set) var nestGuideRequested = false
+    @Published private(set) var usesFishingCabin = !UserDefaults.standard.bool(forKey: "NotchTriage.Companion.legacyMode")
+    @Published private(set) var fishingCabinHidden = UserDefaults.standard.bool(forKey: "NotchTriage.Fishing.hidden")
     private(set) var previousForm: Int?
     let nestFeedback = CompanionNestFeedback()
     var isVisible = false
     var settingsOpener: (() -> Void)?
     var desktopDragHandler: ((NSPoint?) -> Void)?
+    func setFishingMode(_ enabled: Bool) {
+        if enabled, session != nil { pause() }
+        usesFishingCabin = enabled
+        UserDefaults.standard.set(!enabled, forKey: "NotchTriage.Companion.legacyMode")
+    }
+    func setFishingCabinHidden(_ hidden: Bool) {
+        fishingCabinHidden = hidden
+        UserDefaults.standard.set(hidden, forKey: "NotchTriage.Fishing.hidden")
+    }
     func openSettings(_ section: String = "我的伙伴") {
         UserDefaults.standard.set(section, forKey: "NotchTriage.Companion.selectedSection")
         settingsOpener?()
@@ -291,7 +302,7 @@ import Combine
         let now = ProcessInfo.processInfo.systemUptime
         let dt = min(2, max(0, now - lastTick))
         lastTick = now
-        guard preferences.enabled else { return }
+        guard preferences.enabled, !usesFishingCabin else { return }
         let playing = session != nil && session?.paused == false
         if isVisible {
             mutatePet { p in

@@ -19,9 +19,13 @@ struct CompanionSettingsView: View {
             set: { value in store.editPreferences { $0[keyPath: path] = value } })
     }
     var body: some View {
-        SettingsPage(title: "桌面伙伴", subtitle: "住在桌面里的像素小精灵，陪你长大，也会自己玩游戏。", symbol: "pawprint") {
+        SettingsPage(title: "桌面伙伴", subtitle: "在桌面一角，陪精灵钓一会儿鱼。", symbol: "pawprint") {
             Toggle("开启桌面伙伴", isOn: Binding(get: { store.preferences.enabled }, set: store.enable))
                 .toggleStyle(.switch)
+            Picker("桌面玩法", selection: Binding(get: { store.usesFishingCabin }, set: store.setFishingMode)) {
+                Text("钓鱼小屋").tag(true)
+                Text("经典养成").tag(false)
+            }.pickerStyle(.segmented)
             if let notice = store.notice {
                 HStack {
                     Text(notice).font(.callout).foregroundStyle(.secondary)
@@ -33,17 +37,10 @@ struct CompanionSettingsView: View {
                     }.buttonStyle(.plain)
                 }
             }
-            Picker("伙伴设置", selection: $section) { ForEach(sections, id: \.self) { Text($0) } }.pickerStyle(
-                .segmented)
-            if !store.preferences.enabled {
-                Text("关闭时停止活动，已有精灵、成就和挂起游戏仍会保留。离线不会失去成长。").font(.caption).foregroundStyle(.secondary)
-            }
-            switch section {
-            case "我的伙伴": companion
-            case "精灵小窝": nest
-            case "小游戏": games
-            case "效果与声音": effectsAndSound
-            default: desktop
+            if store.usesFishingCabin {
+                fishingSettings
+            } else {
+                legacySettings
             }
         }
         .onAppear {
@@ -97,6 +94,30 @@ struct CompanionSettingsView: View {
         } message: {
             let name = store.archive.pets.first(where: { $0.id == pendingReleasePet })?.name ?? "这只精灵"
             Text("放生“\(name)”会删除它的成长、亲密度、形态和个体照料记录。已获得的蛋、共享训练、遗物与成就会保留。此操作无法撤销。")
+        }
+    }
+    private var fishingSettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button(store.fishingCabinHidden ? "显示钓鱼小屋" : "隐藏钓鱼小屋") {
+                store.setFishingCabinHidden(!store.fishingCabinHidden)
+            }
+            .disabled(!store.preferences.enabled)
+            Text("拖动小屋底部的把手即可移动，点击缩小按钮可切换为迷你尺寸。小屋打开时，精灵会自动把鱼收进鱼篓。")
+                .font(.callout).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private var legacySettings: some View {
+        Picker("伙伴设置", selection: $section) { ForEach(sections, id: \.self) { Text($0) } }.pickerStyle(
+            .segmented)
+        if !store.preferences.enabled {
+            Text("关闭时停止活动，已有精灵、成就和挂起游戏仍会保留。离线不会失去成长。").font(.caption).foregroundStyle(.secondary)
+        }
+        switch section {
+        case "我的伙伴": companion
+        case "精灵小窝": nest
+        case "小游戏": games
+        case "效果与声音": effectsAndSound
+        default: desktop
         }
     }
     @ViewBuilder private var companion: some View {

@@ -10,6 +10,7 @@ import SwiftUI
 
 @MainActor final class CompanionDesktopController: NSObject {
     private let store: CompanionStore
+    private let fishingCabin: FishingCabinController
     private weak var model: AppModel?
     private var wastePanels: [UUID: NSPanel] = [:]
     private let petPanel = CompanionPanel(
@@ -45,6 +46,7 @@ import SwiftUI
 
     init(store: CompanionStore, model: AppModel) {
         self.store = store
+        fishingCabin = FishingCabinController(store: store)
         self.model = model
         super.init()
         for panel in [petPanel, gamePanel, hudPanel, carePanel, guidePanel] {
@@ -99,7 +101,12 @@ import SwiftUI
         }
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] _ in
-                guard let self, let screen = self.screen() else { return }
+                guard let self else { return }
+                if self.store.usesFishingCabin {
+                    self.refresh()
+                    return
+                }
+                guard let screen = self.screen() else { return }
                 let old = self.fullscreen
                 self.fullscreen = self.checkFullscreen(screen)
                 if self.fullscreen && !old { self.store.pause() }
@@ -155,6 +162,7 @@ import SwiftUI
         store.desktopDragHandler = nil
         store.stop()
         hide()
+        fishingCabin.hide()
         sounds.forEach { $0.stop() }
     }
     private func suspend() {
@@ -164,6 +172,7 @@ import SwiftUI
         nestingStart = nil
         emergingStart = nil
         hide()
+        fishingCabin.hide()
         sounds.forEach { $0.stop() }
     }
     private func hide() {
@@ -228,6 +237,20 @@ import SwiftUI
         }
     }
     private func refresh() {
+        if store.usesFishingCabin {
+            if store.isVisible { hide() }
+            store.isVisible = false
+            if store.preferences.enabled, !store.fishingCabinHidden, !asleep,
+                let target = fishingCabin.display ?? screen(), !checkFullscreen(target)
+            {
+                fishingCabin.show(on: target)
+            } else {
+                fishingCabin.hide()
+            }
+            setCadence(1)
+            return
+        }
+        fishingCabin.hide()
         guard store.preferences.enabled, store.pet != nil, !asleep, !fullscreen, let screen = screen() else {
             store.isVisible = false
             hide()
@@ -349,15 +372,18 @@ import SwiftUI
         lastTime = now
         if now - lastCheck >= 1 {
             lastCheck = now
-            let was = fullscreen
-            fullscreen = screen().map(checkFullscreen) ?? true
-            if fullscreen && !was {
-                store.pause()
-                sounds.forEach { $0.stop() }
+            if !store.usesFishingCabin {
+                let was = fullscreen
+                fullscreen = screen().map(checkFullscreen) ?? true
+                if fullscreen && !was {
+                    store.pause()
+                    sounds.forEach { $0.stop() }
+                }
             }
             refresh()
         }
-        guard store.preferences.enabled, !asleep, !fullscreen, let screen = screen() else { return }
+        guard !store.usesFishingCabin, store.preferences.enabled, !asleep, !fullscreen,
+            let screen = screen() else { return }
         if let s = store.session {
             if store.preferences.inNest { s.pause() }
             if !s.paused {
