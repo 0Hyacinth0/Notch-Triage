@@ -34,11 +34,12 @@ struct FishPortrait: View {
 
 struct FishingCollectionView: View {
     private enum Section {
-        case basket, book
+        case basket, book, shop
     }
     @ObservedObject var state: FishingCabinState
     @State private var section = Section.basket
     @State private var confirmsSale = false
+    @State private var readsSecondVolume = false
 
     private let cream = FishingPalette.cream
 
@@ -48,8 +49,9 @@ struct FishingCollectionView: View {
                 Picker("查看", selection: $section) {
                     Label("鱼篓", systemImage: "basket").tag(Section.basket)
                     Label("图鉴", systemImage: "book.closed").tag(Section.book)
+                    Label("小铺", systemImage: "storefront").tag(Section.shop)
                 }
-                .labelsHidden().pickerStyle(.segmented).frame(width: 196)
+                .labelsHidden().pickerStyle(.segmented).frame(width: 232)
                 Spacer()
                 Label("\(state.coins.formatted()) 渔币", systemImage: "circle.hexagongrid.fill")
                     .font(.system(.callout, design: .monospaced, weight: .semibold))
@@ -63,10 +65,10 @@ struct FishingCollectionView: View {
                     .foregroundStyle(FishingPalette.gold)
             }
 
-            if section == .basket {
-                basket
-            } else {
-                book
+            switch section {
+            case .basket: basket
+            case .book: book
+            case .shop: FishingShopView(state: state)
             }
         }
         .padding(16)
@@ -132,41 +134,79 @@ struct FishingCollectionView: View {
     }
 
     private var book: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("已发现 \(state.discovered) / \(CabinFish.allCases.count) 种")
-                .font(.caption).foregroundStyle(cream.opacity(0.72))
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    ForEach(CabinFish.allCases) { species in
-                        let count = state.catchCount(for: species)
-                        HStack(spacing: 10) {
-                            portrait(species).opacity(count > 0 ? 1 : 0.30)
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 5) {
-                                    Text(species.name).fontWeight(.semibold)
-                                    rarity(species)
-                                }
-                                Text("体长 \(species.lengths.lowerBound)–\(species.lengths.upperBound) cm")
-                                    .font(.caption).foregroundStyle(cream.opacity(0.68))
+        let entries = CabinFish.allCases.filter { $0.inSecondVolume == readsSecondVolume }
+        let discovered = entries.count { state.catchCount(for: $0) > 0 }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("分册", selection: $readsSecondVolume) {
+                    Text("上册").tag(false)
+                    Text("下册").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 130)
+                Spacer()
+                if !readsSecondVolume || state.shop.hasSecondVolume {
+                    Text("已发现 \(discovered) / \(entries.count) 种")
+                        .font(.caption).foregroundStyle(cream.opacity(0.72))
+                }
+            }
+            if readsSecondVolume && !state.shop.hasSecondVolume {
+                FishingVolumeOffer(state: state)
+            } else {
+                bookEntries(entries)
+            }
+        }.frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func bookEntries(_ entries: [CabinFish]) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 7) {
+                ForEach(entries) { species in
+                    Group {
+                        if state.isConcealed(species) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "questionmark")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(cream.opacity(0.58))
+                                    .frame(width: 55, height: 39)
+                                    .background(FishingPalette.background, in: RoundedRectangle(cornerRadius: 5))
+                                Text("未知鱼种").fontWeight(.semibold)
+                                Spacer()
+                                Text("未发现").font(.caption).foregroundStyle(cream.opacity(0.68))
                             }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text(count == 0 ? "未发现" : "钓到 \(count) 条")
-                                if let best = state.longest(for: species) {
-                                    Text("最长 \(best) cm")
-                                } else if count > 0 {
-                                    Text("最长未测量")
-                                }
-                            }
-                            .font(.caption).foregroundStyle(cream.opacity(0.74))
+                        } else {
+                            bookEntry(species)
                         }
-                        .padding(8)
-                        .background(FishingPalette.row, in: RoundedRectangle(cornerRadius: 9))
                     }
+                    .padding(8)
+                    .background(FishingPalette.row, in: RoundedRectangle(cornerRadius: 9))
                 }
             }
         }
-        .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func bookEntry(_ species: CabinFish) -> some View {
+        let count = state.catchCount(for: species)
+        return HStack(spacing: 10) {
+            portrait(species).opacity(count > 0 ? 1 : 0.30)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(species.name).fontWeight(.semibold)
+                    rarity(species)
+                }
+                Text("体长 \(species.lengths.lowerBound)–\(species.lengths.upperBound) cm")
+                    .font(.caption).foregroundStyle(cream.opacity(0.68))
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(count == 0 ? "未发现" : "钓到 \(count) 条")
+                if let best = state.longest(for: species) {
+                    Text("最长 \(best) cm")
+                } else if count > 0 {
+                    Text("最长未测量")
+                }
+            }
+            .font(.caption).foregroundStyle(cream.opacity(0.74))
+        }
     }
 
     private func portrait(_ species: CabinFish) -> some View {

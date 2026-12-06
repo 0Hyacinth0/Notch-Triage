@@ -52,13 +52,18 @@ import SwiftUI
         panel.contentView = host
         panel.setAccessibilityLabel("钓鱼小屋")
 
-        basketWindow.title = "鱼篓与图鉴"
+        basketWindow.title = "鱼篓、图鉴与小铺"
         basketWindow.contentMinSize = CGSize(width: 420, height: 350)
         basketWindow.isReleasedWhenClosed = false
         basketWindow.hidesOnDeactivate = false
         basketWindow.contentView = NSHostingView(rootView: FishingCollectionView(state: state))
         basketWindow.center()
         store.openFishBasket = { [weak self] in self?.showBasket() }
+        if state.hasHiddenCatch { store.meetRiverCompanion() }
+        state.$phase.sink { [weak self] phase in
+            guard phase == .landed, let self, self.state.hookedFish?.species.isHidden == true else { return }
+            if self.state.hasHiddenCatch { self.store.meetRiverCompanion() }
+        }.store(in: &subscriptions)
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &subscriptions)
@@ -154,6 +159,10 @@ import SwiftUI
             lastVisibleFrame = frame
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
+        guard !store.restingInNest else {
+            pauseFishing()
+            return
+        }
         guard animationTimer == nil else { return }
         state.update(now: ProcessInfo.processInfo.systemUptime)
         let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
@@ -165,9 +174,13 @@ import SwiftUI
 
     func hide() {
         if panel.isVisible { panel.orderOut(nil) }
+        dragOffset = nil
+        pauseFishing()
+    }
+
+    private func pauseFishing() {
         animationTimer?.invalidate()
         animationTimer = nil
-        dragOffset = nil
         state.suspend(now: ProcessInfo.processInfo.systemUptime)
     }
 
@@ -229,6 +242,7 @@ struct FishingCabinMenuButton: View {
             Button(store.fishingCabinHidden ? "显示钓鱼小屋" : "隐藏钓鱼小屋") {
                 store.setFishingCabinHidden(!store.fishingCabinHidden)
             }
+            Button(store.restingInNest ? "带伙伴去钓鱼" : "让伙伴回小窝", action: store.toggleNest)
             Divider()
         }
     }
