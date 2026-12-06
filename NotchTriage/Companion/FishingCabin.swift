@@ -21,7 +21,7 @@ import SwiftUI
     private let state = FishingCabinState()
     private let store: CompanionStore
     private let basketWindow = NSPanel(
-        contentRect: CGRect(x: 0, y: 0, width: 468, height: 432),
+        contentRect: CGRect(x: 0, y: 0, width: 538, height: 530),
         styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
     private var subscriptions = Set<AnyCancellable>()
     private var screenTimer: Timer?
@@ -53,7 +53,7 @@ import SwiftUI
         panel.setAccessibilityLabel("钓鱼小屋")
 
         basketWindow.title = "鱼篓、图鉴与小铺"
-        basketWindow.contentMinSize = CGSize(width: 420, height: 350)
+        basketWindow.contentMinSize = CGSize(width: 420, height: 390)
         basketWindow.isReleasedWhenClosed = false
         basketWindow.hidesOnDeactivate = false
         basketWindow.contentView = NSHostingView(rootView: FishingCollectionView(state: state))
