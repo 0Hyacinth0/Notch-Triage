@@ -456,7 +456,9 @@ final class NotchPanelController {
         frameAnimationTimer?.invalidate()
         frameAnimationTimer = nil
 
-        guard shouldAnimate else {
+        // The SwiftUI reveal owns the opening outline. Give it the full
+        // canvas before it animates so the window does not crop the reveal.
+        guard shouldAnimate, !expanded || closing else {
             if panel.frame != frame {
                 panel.setFrame(frame, display: true)
             }
@@ -469,9 +471,6 @@ final class NotchPanelController {
         if closing {
             duration = 0.30
             curve = .close
-        } else if expanded {
-            duration = 0.38
-            curve = .open
         } else if hovering {
             duration = 0.28
             curve = .hover
@@ -631,15 +630,12 @@ final class NotchPanelController {
 }
 
 private enum FrameAnimationCurve {
-    case open
     case close
     case hover
 
     func value(at progress: CGFloat) -> CGFloat {
         let progress = min(1, max(0, progress))
         switch self {
-        case .open:
-            return smootherstep(progress)
         case .close:
             if progress < 0.5 {
                 return 4 * pow(progress, 3)

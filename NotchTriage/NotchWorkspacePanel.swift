@@ -7,6 +7,7 @@ struct ExpandedPanelSurface: View {
     @State private var isVisible = false
 
     var body: some View {
+        let progress: CGFloat = isVisible || reduceMotion ? 1 : 0
         ExpandedPanel(model: model)
             .environment(\.appearsActive, true)
             .nativeLiquidGlassSurface(
@@ -18,12 +19,20 @@ struct ExpandedPanelSurface: View {
                 ),
                 samplesDesktopBackdrop: true
             )
+            .clipShape(WorkspaceRevealMask(progress: progress, notchWidth: model.notchWidth))
+            .overlay(alignment: .top) {
+                WorkspaceRevealBridge(progress: progress)
+                    .fill(.black.opacity(0.55))
+                    .frame(width: model.notchWidth * 0.66, height: NotchLayout.expandedGap + 3)
+                    .offset(y: -NotchLayout.expandedGap)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .opacity(isVisible ? 1 : 0)
-            .offset(y: reduceMotion || isVisible ? 0 : 8)
             .task {
                 await Task.yield()
                 guard !model.isPanelClosing else { return }
-                withAnimation(reduceMotion ? .linear(duration: 0.12) : NotchDesign.Motion.panelOpen) {
+                withAnimation(reduceMotion ? .linear(duration: 0.12) : NotchDesign.Motion.workspaceOpen) {
                     isVisible = true
                 }
             }
@@ -32,7 +41,7 @@ struct ExpandedPanelSurface: View {
                     withAnimation(
                         reduceMotion
                             ? .linear(duration: 0.12)
-                            : NotchDesign.Motion.panelClose
+                            : NotchDesign.Motion.workspaceClose
                     ) {
                         isVisible = false
                     }
@@ -40,13 +49,68 @@ struct ExpandedPanelSurface: View {
                     withAnimation(
                         reduceMotion
                             ? .linear(duration: 0.12)
-                            : NotchDesign.Motion.panelOpen
+                            : NotchDesign.Motion.workspaceOpen
                     ) {
                         isVisible = true
                     }
                 }
             }
-            .allowsHitTesting(!model.isPanelClosing)
+            .allowsHitTesting(isVisible && !model.isPanelClosing)
+    }
+}
+
+private struct WorkspaceRevealMask: Shape {
+    var progress: CGFloat
+    let notchWidth: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let amount = min(1, max(0, progress))
+        let initialWidth = min(notchWidth, rect.width)
+        let width = initialWidth + (rect.width - initialWidth) * amount
+        let height = 36 + (rect.height - 36) * amount
+        let radius = 18 + (NotchDesign.Radius.panel - 18) * amount
+        let revealedRect = CGRect(
+            x: rect.midX - width / 2,
+            y: rect.minY,
+            width: width,
+            height: height
+        )
+        return RoundedRectangle(cornerRadius: radius).path(in: revealedRect)
+    }
+}
+
+private struct WorkspaceRevealBridge: Shape {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let width = rect.width * max(0, 1 - progress / 0.58)
+        guard width > 0 else { return Path() }
+        let left = rect.midX - width / 2
+        let right = rect.midX + width / 2
+        let waist = width * 0.14
+        return Path { path in
+            path.move(to: CGPoint(x: left, y: rect.minY))
+            path.addQuadCurve(
+                to: CGPoint(x: left, y: rect.maxY),
+                control: CGPoint(x: rect.midX - waist, y: rect.midY)
+            )
+            path.addLine(to: CGPoint(x: right, y: rect.maxY))
+            path.addQuadCurve(
+                to: CGPoint(x: right, y: rect.minY),
+                control: CGPoint(x: rect.midX + waist, y: rect.midY)
+            )
+            path.closeSubpath()
+        }
     }
 }
 
@@ -305,22 +369,20 @@ private struct ExpandedPanel: View {
 
             Spacer(minLength: 8)
 
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    WorkspaceSectionSwitcher(selection: workspaceSectionBinding)
+            HStack(spacing: 8) {
+                WorkspaceSectionSwitcher(selection: workspaceSectionBinding)
 
-                    Button {
-                        model.openSettings()
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .frame(width: 26, height: 26)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .help("打开设置")
-                    .accessibilityLabel("打开设置")
+                Button {
+                    model.openSettings()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
                 }
+                .buttonStyle(.plain)
+                .help("打开设置")
+                .accessibilityLabel("打开设置")
             }
             .disabled(
                 model.updateStatus.isBusy
@@ -401,8 +463,9 @@ private struct WorkspaceSectionSwitcher: View {
                     } icon: {
                         Image(systemName: section.symbol)
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(selection == section ? .primary : .secondary)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .opacity(isEnabled ? 1 : 0.52)
                     .frame(width: segmentWidth, height: 28)
                     .contentShape(Rectangle())
                 }
@@ -412,9 +475,16 @@ private struct WorkspaceSectionSwitcher: View {
             }
         }
         .background(alignment: .leading) {
-            Color.clear
+            Capsule()
+                .fill(.linearGradient(
+                    colors: [.primary.opacity(0.23), .primary.opacity(0.12)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                }
                 .frame(width: segmentWidth, height: 22)
-                .glassEffect(.regular, in: .capsule)
                 .padding(.leading, CGFloat(selectedIndex) * segmentWidth)
                 .animation(
                     reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.78),
@@ -424,8 +494,12 @@ private struct WorkspaceSectionSwitcher: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, inset)
-        .background(.primary.opacity(0.07), in: Capsule())
-        .opacity(isEnabled ? 1 : 0.5)
+        .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("工作区")
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in

@@ -16,6 +16,14 @@ enum NotchDesign {
     }
 
     enum Motion {
+        static let workspaceOpen = Animation.timingCurve(
+            0.23,
+            1,
+            0.32,
+            1,
+            duration: 0.25
+        )
+        static let workspaceClose = Animation.easeIn(duration: 0.20)
         static let value = Animation.easeInOut(duration: 0.18)
         static let hover = Animation.timingCurve(
             0.22,
