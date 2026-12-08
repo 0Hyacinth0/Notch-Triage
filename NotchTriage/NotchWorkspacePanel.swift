@@ -307,16 +307,7 @@ private struct ExpandedPanel: View {
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    Picker("工作区", selection: workspaceSectionBinding) {
-                        ForEach(WorkspaceSection.allCases) { section in
-                            Label(LocalizedStringKey(section.title), systemImage: section.symbol)
-                                .tag(section)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: 300)
+                    WorkspaceSectionSwitcher(selection: workspaceSectionBinding)
 
                     Button {
                         model.openSettings()
@@ -375,6 +366,79 @@ private struct ExpandedPanel: View {
             NowPlayingStrip(model: model, snapshot: model.media)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+private struct WorkspaceSectionSwitcher: View {
+    @Binding var selection: WorkspaceSection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
+    @FocusState private var focusedSection: WorkspaceSection?
+
+    private let sections = WorkspaceSection.allCases
+    private let width: CGFloat = 300
+    private let inset: CGFloat = 4
+
+    private var segmentWidth: CGFloat {
+        (width - 2 * inset) / CGFloat(sections.count)
+    }
+
+    private var selectedIndex: Int {
+        sections.firstIndex(of: selection) ?? 0
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(sections) { section in
+                Button {
+                    selection = section
+                } label: {
+                    Label {
+                        Text(LocalizedStringKey(section.title))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    } icon: {
+                        Image(systemName: section.symbol)
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(selection == section ? .primary : .secondary)
+                    .frame(width: segmentWidth, height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focused($focusedSection, equals: section)
+                .accessibilityAddTraits(selection == section ? .isSelected : [])
+            }
+        }
+        .background(alignment: .leading) {
+            Color.clear
+                .frame(width: segmentWidth, height: 22)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.leading, CGFloat(selectedIndex) * segmentWidth)
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.78),
+                    value: selection
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, inset)
+        .background(.primary.opacity(0.07), in: Capsule())
+        .opacity(isEnabled ? 1 : 0.5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("工作区")
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard isEnabled, let focusedSection,
+                  let index = sections.firstIndex(of: focusedSection) else { return .ignored }
+            let forwardKey: KeyEquivalent = layoutDirection == .leftToRight ? .rightArrow : .leftArrow
+            let nextIndex = index + (press.key == forwardKey ? 1 : -1)
+            guard sections.indices.contains(nextIndex) else { return .handled }
+            let nextSection = sections[nextIndex]
+            selection = nextSection
+            self.focusedSection = nextSection
+            return .handled
+        }
     }
 }
 
