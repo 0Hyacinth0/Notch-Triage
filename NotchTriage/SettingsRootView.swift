@@ -10,6 +10,7 @@ struct SettingsRootView: View {
         case companion
         case behavior
         case aiUsage
+        case home
         case permissions
         case updates
         case diagnostics
@@ -21,6 +22,7 @@ struct SettingsRootView: View {
             case .lyrics: return "歌词显示"
             case .companion: return "桌面伙伴"
             case .behavior: return "通用"
+            case .home: return "智能家庭"
             case .aiUsage: return "AI 套餐用量"
             case .permissions: return "权限"
             case .updates: return "更新"
@@ -49,6 +51,7 @@ struct SettingsRootView: View {
                     sidebarItem("外观", symbol: "rectangle.on.rectangle", destination: .appearance)
                     sidebarItem("歌词显示", symbol: "text.quote", destination: .lyrics)
                     sidebarItem("桌面伙伴", symbol: "pawprint", destination: .companion)
+                    sidebarItem("智能家庭", symbol: "house.fill", destination: .home)
                     sidebarItem("AI 套餐用量", symbol: "gauge.with.dots.needle.67percent", destination: .aiUsage)
                 }
                 Section("应用与维护") {
@@ -143,6 +146,8 @@ struct SettingsRootView: View {
             LyricsSettingsView(model: model)
         case .companion:
             CompanionSettingsView(store: model.companion)
+        case .home:
+            HomeSettingsView(model: model)
         case .aiUsage:
             AIUsageSettingsView(model: model)
         case .behavior:

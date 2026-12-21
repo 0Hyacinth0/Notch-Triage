@@ -51,6 +51,7 @@ final class AppModel: ObservableObject {
         static let codexDisplayMode = "notch.codexDisplayMode"
         static let codexRingLayout = "notch.codexRingLayout"
         static let workspaceSection = "notch.workspace.lastSection"
+        static let homeEnabled = "NotchTriage.Home.enabled"
         static let clipboardHistoryEnabled = "notch.clipboard.historyEnabled"
         static let clipboardRetentionPolicy = "notch.clipboard.retentionPolicy"
         static let lastUpdateCheck = "updates.lastSuccessfulCheck"
@@ -86,6 +87,21 @@ final class AppModel: ObservableObject {
             )
         }
     }
+    @Published private(set) var homeEnabled: Bool
+
+    var availableWorkspaceSections: [WorkspaceSection] {
+        WorkspaceSection.available(homeEnabled: homeEnabled)
+    }
+
+    func setHomeEnabled(_ enabled: Bool) {
+        guard homeEnabled != enabled else { return }
+        homeEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: PreferenceKey.homeEnabled)
+        if !enabled, workspaceSection == .home {
+            setWorkspaceSection(.notifications)
+        }
+    }
+
     @Published var workspaceSection: WorkspaceSection {
         didSet {
             UserDefaults.standard.set(
@@ -442,8 +458,11 @@ final class AppModel: ObservableObject {
         appLanguage = AppLanguage(
             rawValue: defaults.string(forKey: PreferenceKey.appLanguage) ?? ""
         ) ?? .simplifiedChinese
+        let restoredHomeEnabled = defaults.object(forKey: PreferenceKey.homeEnabled) as? Bool ?? true
+        homeEnabled = restoredHomeEnabled
         workspaceSection = WorkspaceSection.restored(
-            from: defaults.string(forKey: PreferenceKey.workspaceSection)
+            from: defaults.string(forKey: PreferenceKey.workspaceSection),
+            homeEnabled: restoredHomeEnabled
         )
         updateChannel = AppUpdateChannel(
             rawValue: defaults.string(forKey: PreferenceKey.updateChannel) ?? ""
@@ -965,6 +984,7 @@ final class AppModel: ObservableObject {
     }
 
     func setWorkspaceSection(_ section: WorkspaceSection) {
+        guard availableWorkspaceSections.contains(section) else { return }
         withAnimation(motion(NotchDesign.Motion.sectionChange)) {
             workspaceSection = section
         }

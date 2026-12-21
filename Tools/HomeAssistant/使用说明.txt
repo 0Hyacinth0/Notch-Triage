@@ -1,0 +1,27 @@
+Notch Triage · 智能家庭（macOS 26+）
+
+一、连接自己的 HA
+
+已有 HA 的用户可跳过部署。在「设置 → 智能家庭」填写 HTTPS 根地址和从 HA 个人资料 → 安全创建的长期访问令牌。请用个人账号，令牌只在应用内填写。打开完整仪表盘时需在浏览器单独登录。
+
+如果想用自己的 Linux 云服务器，需要 Docker。Debian 或 Ubuntu 的 root 用户可在脚本提示时输入 YES 安装 docker.io 并启动 Docker。双击 Connect-HA.command，输入服务器的 SSH 别名或 用户名@主机，需已核验并保存 SSH 主机指纹。脚本使用系统 SSH，没有内置私钥。它会拉取官方 HA stable 镜像，创建 notch-triage-ha 容器和独立数据卷，只绑定服务器 127.0.0.1:8123，不需要对公网开放 8123。首次启动可能要几分钟。不要与不受信任的用户共用服务器。
+
+浏览器打开后立即完成首次注册。保持终端窗口打开，关闭后 HA 仍继续在服务器运行，重新运行脚本可恢复隧道。Notch Triage 填 http://127.0.0.1:8123 。未确认安装 Docker、端口冲突、同名外部容器等情况会停止，不会清除数据。
+
+二、添加设备
+
+按集成文档安装 HACS 和需要的组件，再在 HA 的「设置 → 设备与服务」添加集成。请勿把账号和密钥发给他人。
+https://www.hacs.xyz/docs/use/download/download/
+米家官方 https://github.com/XiaoMi/ha_xiaomi_home
+小佩普通状态 https://github.com/RobertD502/home-assistant-petkit
+小佩影像版 https://github.com/fcapuano/homeassistant_petkit_repository
+小佩按型号选一个集成。建议家庭共享副账号，登录可能使手机退出。先检查设备和账号地区支持。影像版未提供实时直播，录像依赖会员和设备支持。云端录像还会占用服务器空间，默认建议关闭。
+华为路由 https://github.com/c3h3-ci/ha-huawei-router
+荣耀路由 https://github.com/juacas/honor_x3
+SSH 隧道只连接 Mac 与云端 HA。云端默认不能访问家庭路由器、局域网摄像头或蓝牙设备。需要这些设备时优先用家中常开机器运行 HA。
+
+三、配置喵星中控
+
+先在 HA 的开发者工具中确认可用实体。打开 Notch Triage → 设置 → 智能家庭 → 从 HA 加载可选实体，按设备名、体重、饮水、如厕、相机等搜索并勾选。所选实体置顶在刘海家庭面板中，只读展示。
+点「复制仪表盘配置」。在 HA 设置 → 仪表盘中新建空白仪表盘（例如路径 dashboard-cats），打开新面板 → 编辑 → 右上角菜单 → 原始配置编辑器，粘贴并保存。不要覆盖已有面板。回到 Notch Triage，填写实际路径，例如 /dashboard-cats/pets。点击「完整仪表盘」在浏览器查看。
+复制内容为 YAML 可识别的 JSON。修改选择后需重新复制。历史取决于 HA 的记录器与活动记录。体重、次数、时间线均需集成上报，不会从图像推断猫的身份或编造记录。直播还需 HA 可播放的 camera 实体。

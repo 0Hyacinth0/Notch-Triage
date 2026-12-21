@@ -148,6 +148,12 @@ private struct ExpandedPanel: View {
                 } else if model.workspaceSection == .notifications {
                     triageDashboard
                         .transition(.opacity)
+                } else if model.workspaceSection == .home, model.homeEnabled {
+                    HomePanelView(isClosing: model.isPanelClosing) {
+                        UserDefaults.standard.set("home", forKey: "NotchTriage.Settings.selectedPane")
+                        model.openSettings()
+                    }
+                    .transition(.opacity)
                 } else if model.workspaceSection == .shelf {
                     FileShelfView(model: model)
                         .transition(.opacity)
@@ -370,7 +376,7 @@ private struct ExpandedPanel: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                WorkspaceSectionSwitcher(selection: workspaceSectionBinding)
+                WorkspaceSectionSwitcher(selection: workspaceSectionBinding, sections: model.availableWorkspaceSections)
 
                 Button {
                     model.openSettings()
@@ -438,8 +444,8 @@ private struct WorkspaceSectionSwitcher: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focusedSection: WorkspaceSection?
 
-    private let sections = WorkspaceSection.allCases
-    private let width: CGFloat = 300
+    let sections: [WorkspaceSection]
+    private let width: CGFloat = 344
     private let inset: CGFloat = 4
 
     private var segmentWidth: CGFloat {
