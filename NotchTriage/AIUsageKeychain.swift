@@ -2,13 +2,16 @@ import Foundation
 import Security
 
 /// Separate service per application bundle; never persist credentials in preferences or reports.
-enum AIUsageKeychain {
-    private static var service: String { (Bundle.main.bundleIdentifier ?? "NotchTriage") + ".ai-usage" }
-    private static func query(_ id: String) -> [String: Any] {
+let AIUsageKeychain = CredentialStore(namespace: "ai-usage")
+
+struct CredentialStore {
+    let namespace: String
+    private var service: String { (Bundle.main.bundleIdentifier ?? "NotchTriage") + "." + namespace }
+    private func query(_ id: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service, kSecAttrAccount as String: id]
     }
-    static func read(_ id: String) -> String? {
+    func read(_ id: String) -> String? {
         var q = query(id)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -17,7 +20,7 @@ enum AIUsageKeychain {
               let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
-    static func save(_ secret: String, for id: String) throws {
+    func save(_ secret: String, for id: String) throws {
         let q = query(id)
         let attributes: [String: Any] = [kSecValueData as String: Data(secret.utf8)]
         let status = SecItemUpdate(q as CFDictionary, attributes as CFDictionary)
@@ -27,7 +30,7 @@ enum AIUsageKeychain {
             guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw AIUsageError.keychain }
         } else if status != errSecSuccess { throw AIUsageError.keychain }
     }
-    static func remove(_ id: String) throws {
+    func remove(_ id: String) throws {
         let status = SecItemDelete(query(id) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw AIUsageError.keychainRemoval

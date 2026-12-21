@@ -1,0 +1,122 @@
+"""Read one JSON request from stdin. Never print library output or tracebacks."""
+import asyncio
+import contextlib
+import ipaddress
+import json
+import os
+import re
+import sys
+
+
+def private_host(host):
+    try:
+        ip = ipaddress.IPv4Address(host)
+        return any(ip in ipaddress.ip_network(net) for net in
+                   ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    except ValueError:
+        return False
+
+
+def mi_device(row):
+    model = str(row.get("model") or "")
+    category = model.split(".")[1:2]
+    kind = category[0] if category else "other"
+    item = dict(id=str(row["did"]), name=str(row.get("name") or model or row["did"]),
+                kind=kind, state="online" if row.get("isOnline") else "unavailable",
+                detail=model)
+    token, host = row.get("token"), row.get("localip")
+    if (kind in ("airpurifier", "vacuum") and private_host(host)
+            and isinstance(token, str) and re.fullmatch("[a-fA-F0-9]{32}", token)):
+        item.update(host=host, token=token)
+    return item
+
+
+def mi_import(req):
+    from micloud import MiCloud
+    client = MiCloud(req["user"], req["password"])
+    if not client.login():
+        raise ValueError()
+    rows = client.get_devices(country="cn")
+    if not isinstance(rows, list):
+        raise ValueError()
+    return [mi_device(row) for row in rows if row.get("did")]
+
+
+def mi_control(req):
+    import miio
+    item = req["item"]
+    host = item["host"]
+    if not private_host(host):
+        raise ValueError()
+    kind, model = item["kind"], item["detail"]
+    if kind == "airpurifier" and model.startswith("zhimi.airpurifier."):
+        cls = miio.AirPurifier if model.split(".")[-1] in ("m1", "m2", "ma1", "v1", "v2", "v3", "v6") else miio.AirPurifierMiot
+        commands = {"turn_on": "on", "turn_off": "off"}
+    elif kind == "vacuum" and model.startswith(("roborock.vacuum.", "rockrobo.vacuum.")):
+        cls = miio.RoborockVacuum
+        commands = {"start": "start", "return_to_base": "home"}
+    else:
+        raise ValueError()
+    device = cls(host, item["token"])
+    if device.info().model != model:
+        raise ValueError()
+    if req["op"] != "status":
+        getattr(device, commands[req["op"]])()
+    status = device.status()
+    result = dict(item)
+    if kind == "airpurifier":
+        result["state"] = "on" if status.is_on else "off"
+        if getattr(status, "aqi", None) is not None:
+            result["reading"] = f"{status.aqi} µg/m³"
+    else:
+        result["state"] = {5: "cleaning", 8: "docked", 3: "idle", 10: "paused",
+                           6: "returning"}.get(getattr(status, "state_code", None), "online")
+        result["reading"] = f"{status.battery}%"
+    return [result]
+
+
+async def petkit(req):
+    from aiohttp import ClientSession
+    from petkitaio import PetKitClient
+    async with ClientSession() as session:
+        client = PetKitClient(req["user"], req["password"], session, "China")
+        data = await client.get_petkit_data()
+        if req["op"] == "smart":
+            from petkitaio.constants import W5Command
+            target = next(v for k, v in data.water_fountains.items()
+                          if "water_fountains:" + str(k) == req["item"]["id"])
+            await client.control_water_fountain(water_fountain=target, command=W5Command.SMART)
+        items = []
+        for kind, label in (("feeders", "喂食器"), ("litter_boxes", "猫砂盆"), ("water_fountains", "饮水机")):
+            for key, obj in (getattr(data, kind, None) or {}).items():
+                detail = getattr(obj, "device_detail", None) or {}
+                state = detail.get("state") or {}
+                if not isinstance(state, dict):
+                    state = {}
+                connected = state.get("pim", {}).get("connected") if isinstance(state.get("pim"), dict) else None
+                if connected is None:
+                    connected = state.get("connected")
+                name = detail.get("name") or getattr(obj, "name", None) or label
+                items.append(dict(id=kind + ":" + str(key), name=str(name), kind=kind,
+                                  state={1: "online", 0: "unavailable"}.get(connected, "imported"),
+                                  detail=label))
+        return items
+
+
+def dispatch(req):
+    if req["brand"] == "xiaomi":
+        return mi_import(req) if req["op"] == "sync" else mi_control(req)
+    if req["brand"] == "petkit" and req["op"] in ("sync", "smart"):
+        return asyncio.run(petkit(req))
+    raise ValueError()
+
+
+if __name__ == "__main__":
+    try:
+        with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            response = {"items": dispatch(json.load(sys.stdin))}
+    except ImportError:
+        response = {"error": "dependency"}
+    except Exception:
+        response = {"error": "request"}
+    print(json.dumps(response, ensure_ascii=False))

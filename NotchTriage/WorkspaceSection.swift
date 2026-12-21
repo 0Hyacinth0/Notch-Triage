@@ -3,6 +3,7 @@ import Foundation
 enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     case power
     case notifications
+    case home
     case shelf
     case clipboard
 
@@ -12,6 +13,7 @@ enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .power: return "电源"
         case .notifications: return "概览"
+        case .home: return "家庭"
         case .shelf: return "暂存"
         case .clipboard: return "剪贴板"
         }
@@ -21,6 +23,7 @@ enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .power: return "bolt.fill"
         case .notifications: return "bell.fill"
+        case .home: return "house.fill"
         case .shelf: return "tray.full.fill"
         case .clipboard: return "clipboard.fill"
         }
